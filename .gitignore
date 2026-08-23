@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+.pytest_cache/
+data/raw/*.csv
+data/raw/*.jsonl
+data/processed/*.csv
+data/processed/*.jsonl
+data/failed/*.csv
+data/failed/*.jsonl
