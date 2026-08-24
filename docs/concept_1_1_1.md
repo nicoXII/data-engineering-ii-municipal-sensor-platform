@@ -9,15 +9,17 @@ The project follows the assignment scenario: the collected data should provide c
 
 The system therefore has two main purposes:
 
-1. **Near-real-time warning support**  
+ 1. **Near-real-time warning support**  
    Recent sensor readings are checked for warning-relevant values. If a value exceeds a defined threshold, a warning event is created. This output can later be used by a citizen-facing application.
 
-2. **Batch-based historical storage and reporting**  
+ 2. **Batch-based historical storage and reporting**  
    Sensor readings are stored reliably in MongoDB in controlled batches. The stored and processed data can be reused for historical reports and long-term analysis by city planners.
 
 The project is implemented as a local prototype using Python, MongoDB, Docker Compose, Git and GitHub. Although the prototype runs locally, the architecture is designed with portability, maintainability and later scalability in mind.
 
 The revised concept builds on selected technical experience from an earlier prototype. The previous prototype already demonstrated basic Python-based batch processing, MongoDB storage, Docker Compose usage and automated testing. However, the revised project has a broader operational purpose and explicitly considers reliability, data accessibility, batch recovery, future sensor types and front-end usage.
+
+Although the concept uses a lightweight Lambda-inspired structure, the selected task remains Task 1.1: choosing a suitable database and storing sensor data in batches. The near-real-time warning path is included because the assignment scenario explicitly mentions a future citizen-facing warning application. The batch path remains the core implementation focus for reliable storage and historical analysis.
 
 ---
 
@@ -27,25 +29,22 @@ The system is designed for a municipal environmental monitoring use case.
 
 The municipality collects environmental sensor readings from different locations in the city. The readings are relevant for two target groups:
 
-| Target group                   | Purpose                                                     |
-| ---                            | ---                                                         |
-| City planners                  | Analyze long-term environmental trends and identify         | 
-|                                |   areas with repeated environmental issues                  |
-| Future citizen-facing          | Access recent warning-relevant measurements and inform      |
-|   warning application          |   citizens if recommended values are exceeded               |
-| Municipal data operations team | Operate the data pipeline, check failed batches and monitor |
-|                                |   data quality                                              |
-| Environmental department       | Review historical summaries and warning events              |
+| Target group                              | Purpose                                                                                            |
+| ---                                       | ---                                                                                                |
+| City planners                             | Analyze long-term environmental trends and identify areas with repeated environmental issues       | 
+| Future citizen-facing warning application | Access recent warning-relevant measurements and inform citizens if recommended values are exceeded |
+| Municipal data operations team            | Operate the data pipeline, check failed batches and monitor data quality                           |
+| Environmental department                  | Review historical summaries and warning events                                                     |
 
 The stored data is therefore not only archived. It is made available for concrete downstream use cases:
 
-- warning checks for recent values
-- historical reports for planners
-- sensor quality monitoring
-- long-term environmental trend analysis
-- future front-end queries
+ - warning checks for recent values
+ - historical reports for planners
+ - sensor quality monitoring
+ - long-term environmental trend analysis
+ - future front-end queries
 
-This follows the general Data Engineering principle that data systems should not only collect and store data, but also make data useful for organizational analysis and decision-making. The Data Engineering course book describes data engineering as designing and constructing systems that collect, store and analyze large amounts of data so that the data becomes useful to an organization. :contentReference[oaicite:0]{index=0}
+This follows the general Data Engineering principle that data systems should not only collect and store data, but also make data useful for organizational analysis and decision-making. The Data Engineering course book describes data engineering as designing and constructing systems that collect, store and analyze large amounts of data so that the data becomes useful to an organization.
 
 ---
 
@@ -78,7 +77,7 @@ Each reading contains fields such as:
 ### 3.2 Example MongoDB document
 
 ```json
-    {
+{
     "measurement_id": "M-20260823-000001",
     "sensor_id": "TEMP-001",
     "station_id": "STATION-CENTRAL-01",
@@ -90,7 +89,7 @@ Each reading contains fields such as:
     "status": "WARNING",
     "quality_flag": "VALID",
     "source": "sensor_simulator"
-    }
+}
 ```
 
 This data model supports both known current sensor types and future sensor types. For example, the same structure can store temperature, humidity, smoke, carbon dioxide, noise or fine dust readings without requiring a complete redesign of a relational table structure.
@@ -111,7 +110,7 @@ The following checks are planned:
 | ---                 | ---                                                                                |
 | Required fields	  | Ensure that fields such as sensor_id, timestamp, metric_type, value and unit exist |
 | Numeric value check | Ensure that measurement values are numeric                                         |
-| Plausibility check. | Detect values outside reasonable ranges                                            |
+| Plausibility check  | Detect values outside reasonable ranges                                            |
 | Status check	      | Ensure only allowed status values are used                                         |
 | Duplicate check	  | Prevent duplicate measurements with the same unique identifier                     |
 | Missing data check  | Identify sensors that do not send data in the expected time window                 |
@@ -123,15 +122,15 @@ Invalid records are not silently ignored. They are stored separately in a failed
 
 Planned collection:
 
-    failed_measurements
+`failed_measurements`
 
 Example failure reasons:
 
-    missing_required_field
-    invalid_numeric_value
-    value_out_of_range
-    duplicate_measurement
-    unknown_metric_type
+ - `missing_required_field`
+ - `invalid_numeric_value`
+ - `value_out_of_range`
+ - `duplicate_measurement`
+ - `unknown_metric_type`
 
 ---
 
@@ -180,7 +179,7 @@ These indexes are important because the planned front-end application and report
 
 ---
 
-# 6. Lightweight Lambda-Inspired Architecture
+## 6. Lightweight Lambda-Inspired Architecture
 
 The project follows a lightweight Lambda-inspired architecture.
 
@@ -233,6 +232,8 @@ Historical reports for city planners
 
 The near-real-time path supports quick warning detection, while the batch path supports reliable storage, recovery and historical reports.
 
+The prototype does not implement a full production streaming platform such as Kafka or Spark Streaming. Instead, it simulates near-real-time processing locally to demonstrate the architectural principle.
+
 ---
 
 ## 7. Near-Real-Time Warning Path
@@ -259,12 +260,12 @@ The exact values in the prototype are configurable and are used to demonstrate w
 
 If a measurement exceeds a threshold, the system writes a warning event to the following MongoDB collection:
 
-warning_events
+    warning_events
 
 Example warning event:
 
 ```json
-    {
+{
     "warning_id": "W-20260823-000001",
     "measurement_id": "M-20260823-000001",
     "station_id": "STATION-CENTRAL-01",
@@ -274,7 +275,7 @@ Example warning event:
     "unit": "C",
     "warning_level": "WARNING",
     "created_at": "2026-08-23T14:00:05"
-    }
+}
 ```
 This collection represents the output that a future warning application could query.
 
@@ -309,7 +310,7 @@ batch_runs
 Example batch run document:
 
 ```json
-    {
+{
     "batch_run_id": "BR-20260823-140000",
     "source": "sensor_simulator",
     "status": "completed",
@@ -320,7 +321,7 @@ Example batch run document:
     "records_failed": 5,
     "last_processed_measurement_id": "M-20260823-001000",
     "error_message": null
-    }
+}
 ```
 
 Possible statuses:
@@ -353,7 +354,7 @@ This is important because city planners do not only need individual raw sensor r
 | ---                     | ---                                                | 
 | raw_measurements        | Original generated or imported sensor readings     | 
 | validated_measurements  |	Measurements that passed validation                |  
-| failed_measurements.    | Invalid or rejected records with error reason      | 
+| failed_measurements     | Invalid or rejected records with error reason      | 
 | warning_events	      | Warning-relevant values for future front-end usage | 
 | batch_runs	          | Batch execution metadata and recovery status       | 
 | environmental_summaries |	Aggregated historical data for planners            | 
@@ -478,10 +479,10 @@ The prototype uses Docker Compose to run MongoDB locally. This avoids a manual M
 
 The prototype will include:
 
- - docker-compose.yml
- - .env.example
- - requirements.txt
- - README.md
+ - `docker-compose.yml`
+ - `.env.example`
+ - `requirements.txt`
+ - `README.md`
 
 These files make the project easier to run, review and migrate.
 
@@ -495,8 +496,8 @@ Step 1: Project structure and configuration
 
  - create clean project folder
  - initialize Git repository
- - define .env.example
- - define requirements.txt
+ - define `.env.example`
+ - define `requirements.txt`
  - create Docker Compose setup for MongoDB
 
 Step 2: Sensor data simulation
