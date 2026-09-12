@@ -1,5 +1,49 @@
+# Project Report
+
+## P1 | Concept
+
+**Municipal Environmental Sensor Data Platform with Batch Storage and Near-Real-Time Warning Support**
+
+**Task 1.1.1 | Choose a suitable database and store sensor data in batches**  
+**DLBDSEDE02 – Project: Data Engineering**  
+**Tutor:** Paul Libbrecht  
+
+<br><br>
+
+**Submitted by**  
+Nico Kloditz  
+Student ID: IU14091405  
+Degree Programme: Bachelor of Science in Business Informatics  
+E-Mail: nico.kloditz@iu-study.org  
+
+**Date:** 27.08.2026
+
+<div style="page-break-after: always;"></div>
+
+# Table of Contents
+
+1. Objective and Operational Purpose  
+2. Use Case and Target Users  
+3. Data Source and Sensor Data Model  
+4. Data Quality Requirements  
+5. Database Selection  
+6. Lightweight Lambda-Inspired Architecture  
+7. Near-Real-Time Warning Path  
+8. Batch Processing Strategy  
+9. Processed Data and Historical Reports  
+10. Data Accessibility and Query Requirements  
+11. Reliability, Scalability and Maintainability  
+12. Portability and Containerization  
+13. Implementation Plan  
+14. Expected Result  
+15. Reproducibility  
+16. Relation to Previous Prototype  
+
+<div style="page-break-after: always;"></div>
+
 # Concept for Task 1.1.1  
-# Municipal Environmental Sensor Data Platform with Batch Storage and Near-Real-Time Warning Support
+
+## Municipal Environmental Sensor Data Platform with Batch Storage and Near-Real-Time Warning Support
 
 ## 1. Objective and Operational Purpose
 
