@@ -118,11 +118,11 @@ The prototype uses several MongoDB collections to separate responsibilities.
 
 ## 6. Environment Setup
 
-# 6.1 Clone or open the repository
+### 6.1 Clone or open the repository
 
     cd ~/Documents/data-engineering-ii-municipal-sensor-platform
 
-# 6.2 Create and activate the virtual environment
+### 6.2 Create and activate the virtual environment
 
     python3 -m venv .venv
     source .venv/bin/activate
@@ -131,12 +131,12 @@ After activation, the terminal should show:
 
     (.venv)
 
-# 6.3 Install dependencies
+### 6.3 Install dependencies
 
     python -m pip install --upgrade pip
     python -m pip install -r requirements.txt
 
-# 6.4 Create local environment file
+### 6.4 Create local environment file
 
     cp .env.example .env
 
@@ -158,7 +158,7 @@ Example:
 
 The .env file is ignored by Git.
 
-# 7. Start MongoDB
+## 7. Start MongoDB
 
 Start MongoDB with Docker Compose:
 
@@ -174,7 +174,7 @@ Expected result: the MongoDB container should be running.
 
 The following commands assume that the virtual environment is active and MongoDB is running.
 
-# 8.1 Generate sensor data
+### 8.1 Generate sensor data
 
 Fixed deterministic dataset:
 
@@ -186,7 +186,7 @@ New timestamp batch:
 
 The fixed mode creates reproducible test and demo data. The new-batch mode creates a new timestamp window and therefore new measurement IDs.
 
-# 8.2 Run the batch pipeline
+### 8.2 Run the batch pipeline
 
 Fixed mode:
 
@@ -206,7 +206,7 @@ The batch pipeline:
 6. stores batch run metadata
 7. tracks processed and failed records
 
-# 8.3 Run the warning processor
+### 8.3 Run the warning processor
 
 Fixed mode:
 
@@ -218,7 +218,7 @@ New-batch mode:
 
 The warning processor identifies warning-relevant records and stores them in the warning_events collection.
 
-# 8.4 Query environmental data
+### 8.4 Query environmental data
 
     python -m src.query_environmental_data
 
@@ -230,7 +230,7 @@ This script demonstrates that the stored data is accessible for downstream consu
  - failed measurements
  - batch run status
 
-# 8.5 Generate planner report
+### 8.5 Generate planner report
 
     python -m src.generate_planner_report
 
@@ -240,7 +240,7 @@ The generated report is written to:
 
 The report file is ignored by Git because it is generated output.
 
-# 8.6 Verify MongoDB data
+### 8.6 Verify MongoDB data
 
     python -m src.verify_mongodb_data
 
@@ -250,7 +250,7 @@ This script prints document counts and example documents from the main MongoDB c
 
 The project includes a controlled failure scenario:
 
- python -m src.simulate_failure_scenarios
+    python -m src.simulate_failure_scenarios
 
 This script creates six records:
 
@@ -339,7 +339,7 @@ The prototype includes several reliability mechanisms.
 
 This prototype does not claim to be a full production-grade distributed data platform.
 
-ACID
+### ACID
 
 MongoDB supports atomicity for single-document operations. The prototype uses document-level writes, upserts, unique indexes and validation logic to keep stored data consistent. It does not implement a full multi-document transaction across all collections for the entire pipeline.
 
@@ -351,7 +351,7 @@ For this prototype, the relevant reliability focus is:
  - separation of valid and failed records
  - batch run tracking
 
-CAP theorem
+### CAP theorem
 
 The local prototype runs with a single MongoDB Docker container. Therefore, it does not demonstrate distributed CAP trade-offs in practice.
 
