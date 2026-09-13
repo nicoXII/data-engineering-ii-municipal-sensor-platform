@@ -6,11 +6,13 @@ from src.batch_run_tracker import BatchRunTracker
 from src.data_validator import split_valid_and_failed_records
 from src.mongodb_client import MongoDBClient
 from src.sensor_simulator import generate_sensor_readings
+from uuid import uuid4
 
 
 def create_batch_run_id() -> str:
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    return f"BR-{timestamp}"
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+    unique_suffix = uuid4().hex[:8]
+    return f"BR-{timestamp}-{unique_suffix}"
 
 
 def main() -> None:

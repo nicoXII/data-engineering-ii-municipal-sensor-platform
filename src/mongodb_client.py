@@ -7,6 +7,11 @@ from pymongo.database import Database
 from src import config
 
 
+def remove_mongodb_id(record: dict[str, Any]) -> dict[str, Any]:
+    cleaned_record = record.copy()
+    cleaned_record.pop("_id", None)
+    return cleaned_record
+
 class MongoDBClient:
     def __init__(self) -> None:
         config.validate_config()
@@ -75,12 +80,12 @@ class MongoDBClient:
 
     def upsert_validated_batch(self, records: list[dict[str, Any]]) -> int:
         if not records:
-            return 0
+         return 0
 
         operations = [
             UpdateOne(
                 {"measurement_id": record["measurement_id"]},
-                {"$set": record},
+                {"$set": remove_mongodb_id(record)},
                 upsert=True,
             )
             for record in records
@@ -97,14 +102,18 @@ class MongoDBClient:
         if not failed_records:
             return 0
 
-        result = self.failed_measurements.insert_many(failed_records)
+        cleaned_failed_records = [remove_mongodb_id(record) for record in failed_records]
+
+        result = self.failed_measurements.insert_many(cleaned_failed_records)
         return len(result.inserted_ids)
 
     def insert_raw_records(self, records: list[dict[str, Any]]) -> int:
         if not records:
             return 0
 
-        result = self.raw_measurements.insert_many(records)
+        raw_records = [remove_mongodb_id(record) for record in records]
+
+        result = self.raw_measurements.insert_many(raw_records)
         return len(result.inserted_ids)
 
     def insert_warning_events(self, warning_events: list[dict[str, Any]]) -> int:
