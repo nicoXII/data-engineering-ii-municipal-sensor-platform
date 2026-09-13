@@ -2,3 +2,5 @@ pymongo
 pandas
 python-dotenv
 pytest
+streamlit
+plotly
