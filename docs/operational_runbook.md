@@ -10,7 +10,7 @@ The prototype supports two main use cases:
 1. **Near-real-time warning support** for warning-relevant sensor measurements.
 2. **Batch-based historical storage and reporting** for city planners.
 
-The system uses MongoDB collections to separate raw measurements, validated measurements, failed measurements, warning events, batch runs and environmental summaries. The README defines these collections and their responsibilities, including `validated_measurements`, `failed_measurements`, `warning_events`, `batch_runs` and `environmental_summaries`. :contentReference[oaicite:0]{index=0}
+The system uses MongoDB collections to separate raw measurements, validated measurements, failed measurements, warning events, batch runs and environmental summaries. The README defines these collections and their responsibilities, including `validated_measurements`, `failed_measurements`, `warning_events`, `batch_runs` and `environmental_summaries`. 
 
 This runbook focuses on operating the local prototype in a reproducible way.
 
@@ -49,7 +49,7 @@ Before running the system, the following conditions must be met:
 | MongoDB container running | `docker compose ps` shows container status            |
 | MongoDB reachable         | `python -m src.verify_mongodb_data` runs successfully |
 
-The README describes the standard setup with virtual environment activation, dependency installation, `.env` creation and Docker Compose startup. :contentReference[oaicite:1]{index=1}
+The README describes the standard setup with virtual environment activation, dependency installation, `.env` creation and Docker Compose startup. 
 
 ---
 
@@ -233,36 +233,36 @@ The dashboard is described in the README as a lightweight prototype that demonst
 
 ### 10.1 MongoDB unavailable
 
-### Symptoms
+#### Symptoms
 
  - pipeline does not start
  - connection error
  - verification script fails
  - dashboard cannot load data
 
-### Check
+#### Check
 
     docker compose ps
 
-### Recovery
+#### Recovery
 
     docker compose up -d
     python -m src.verify_mongodb_data
 
-### Escalation
+#### Escalation
 
 Escalate if MongoDB does not restart or data cannot be queried after restart.
 
 ### 10.2 Invalid sensor records
 
-### Symptoms
+#### Symptoms
 
  - failed_measurements count increases
  - dashboard shows failed measurements
  - query script returns failed records
  - failure scenario shows validation errors
 
-### Check
+#### Check
 
     python -m src.query_environmental_data
 
@@ -270,7 +270,7 @@ or open the dashboard and review:
 
     Failed Measurements and Data Quality Issues
 
-### Expected handling
+#### Expected handling
 
 Invalid records are not inserted into validated_measurements. They are written to failed_measurements with validation errors.
 
@@ -286,17 +286,17 @@ The README describes the controlled failure scenario that creates invalid record
 
 ### 10.3 Duplicate records
 
-### Symptoms
+#### Symptoms
 
  - same fixed dataset is processed again
  - validated measurement count does not increase
  - warning event count does not increase
 
-### Explanation
+#### Explanation
 
 This is expected behavior for fixed mode. The system uses unique measurement IDs and upsert logic. Duplicate validated measurements and warning events are not inserted again.
 
-### Check
+#### Check
 
 Run fixed mode twice:
 
@@ -314,13 +314,13 @@ The README explicitly lists unique measurement IDs and upsert logic as reliabili
 
 ### 10.4 Batch run failed
 
-### Symptoms
+#### Symptoms
 
  - batch run status is failed
  - error message appears in batch_runs
  - pipeline output shows an exception
 
-### Check
+#### Check
 
     python -m src.query_environmental_data
 
@@ -328,7 +328,7 @@ or check dashboard section:
 
     Batch Run Health
 
-### Recovery
+#### Recovery
 
 1. Review the error message in batch_runs.
 2. Check whether MongoDB is running.
@@ -336,19 +336,19 @@ or check dashboard section:
 4. Restart MongoDB if needed.
 5. Re-run the failed pipeline command.
 
-### Escalation
+#### Escalation
 
 Escalate if repeated batch failures occur or if the same data quality error affects many records.
 
 ### 10.5 High warning volume
 
-### Symptoms
+#### Symptoms
 
  - dashboard shows unusually high warning events
  - one location dominates warning counts
  - one metric dominates warning counts
 
-### Check
+#### Check
 
 Use the dashboard filters:
 
@@ -356,7 +356,7 @@ Use the dashboard filters:
  - metric
  - warning level
 
-### Action
+#### Action
 
 1. Review affected location.
 2. Review affected metric.
