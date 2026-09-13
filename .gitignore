@@ -9,5 +9,6 @@ data/raw/*.csv
 data/raw/*.jsonl
 data/processed/*.csv
 data/processed/*.jsonl
+data/processed/*.txt
 data/failed/*.csv
 data/failed/*.jsonl
