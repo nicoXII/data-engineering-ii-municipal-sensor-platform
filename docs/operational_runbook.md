@@ -1,0 +1,505 @@
+# Operational Runbook  
+# Municipal Environmental Sensor Data Platform
+
+## 1. Purpose of this Runbook
+
+This operational runbook describes how the municipal environmental sensor data prototype is operated, checked and recovered in case of failures.
+
+The prototype supports two main use cases:
+
+1. **Near-real-time warning support** for warning-relevant sensor measurements.
+2. **Batch-based historical storage and reporting** for city planners.
+
+The system uses MongoDB collections to separate raw measurements, validated measurements, failed measurements, warning events, batch runs and environmental summaries. The README defines these collections and their responsibilities, including `validated_measurements`, `failed_measurements`, `warning_events`, `batch_runs` and `environmental_summaries`. :contentReference[oaicite:0]{index=0}
+
+This runbook focuses on operating the local prototype in a reproducible way.
+
+---
+
+## 2. Responsible Role
+
+The responsible role is the **Municipal Data Operations Engineer**.
+
+This role is responsible for:
+
+- starting and checking the MongoDB container
+- running the batch pipeline
+- running the warning processor
+- checking failed records
+- checking batch run status
+- generating planner reports
+- reviewing the dashboard
+- escalating technical or data quality issues
+
+In a production environment, this role would likely be part of a municipal IT or data operations team.
+
+---
+
+## 3. Required System State Before Operation
+
+Before running the system, the following conditions must be met:
+
+| Requirement               | Check                                                 |
+|---------------------------|-------------------------------------------------------|
+| Project folder available  | Repository exists locally                             |
+| Python environment active | Terminal shows `(.venv)`                              |
+| Dependencies installed    | `python -m pip install -r requirements.txt` completed |
+| `.env` file exists        | Created from `.env.example`                           |
+| Docker Desktop running    | Docker is active                                      |
+| MongoDB container running | `docker compose ps` shows container status            |
+| MongoDB reachable         | `python -m src.verify_mongodb_data` runs successfully |
+
+The README describes the standard setup with virtual environment activation, dependency installation, `.env` creation and Docker Compose startup. :contentReference[oaicite:1]{index=1}
+
+---
+
+## 4. Standard Startup Procedure
+
+### 4.1 Open the project folder
+
+    cd ~/Documents/data-engineering-ii-municipal-sensor-platform
+
+### 4.2 Activate the Python environment
+
+    source .venv/bin/activate
+
+Expected terminal prefix:
+
+    (.venv)
+
+### 4.3 Start MongoDB
+
+    docker compose up -d
+
+### 4.4 Check MongoDB container status
+
+    docker compose ps
+
+Expected result:
+
+    de2_municipal_mongodb   Up
+
+### 4.5 Verify MongoDB access
+
+    python -m src.verify_mongodb_data
+
+Expected result:
+
+    MongoDB verification completed successfully.
+
+---
+
+## 5. Standard Batch Routine
+
+The batch pipeline is the core process for Task 1.1. It generates sensor data, validates records, separates failed records, creates batches, stores validated records in MongoDB and tracks batch run metadata.
+
+### 5.1 Run fixed demo batch
+
+Use this for reproducible demonstrations and tests:
+
+    python -m src.batch_pipeline --mode fixed
+
+### 5.2 Run new incoming batch
+
+Use this to simulate a new operational timestamp window:
+
+    python -m src.batch_pipeline --mode new-batch
+
+### 5.3 Expected successful output
+
+A successful batch run should show:
+
+    Starting municipal sensor batch pipeline.
+    Generated records: 1152
+    Valid records: 1152
+    Failed records: 0
+    Batch size: 1000
+    Batch count: 2
+    Processed batch 1/2
+    Processed batch 2/2
+    Batch pipeline completed successfully.
+
+The README describes both fixed and new-batch modes. Fixed mode creates reproducible data, while new-batch mode creates a new timestamp window and new measurement IDs.
+
+---
+
+## 6. Warning Processor Routine
+
+The warning processor identifies warning-relevant records and writes them to the warning_events collection.
+
+### 6.1 Run fixed warning processor
+
+    python -m src.stream_warning_processor --mode fixed
+
+### 6.2 Run new-batch warning processor
+
+    python -m src.stream_warning_processor --mode new-batch
+
+### 6.3 Expected successful output
+
+    Starting lightweight near-real-time warning processor.
+    Generated recent sensor records: 1152
+    Detected warning events: ...
+    Warning events written to MongoDB: ...
+    Warning processor completed successfully.
+
+This process supports the lightweight warning path described in the README. The warning path is included because the assignment scenario refers to a future application that should warn citizens when values exceed recommended limits.
+
+---
+
+## 7. Planner Report Routine
+
+The planner report summarizes historical sensor data for city planning purposes.
+
+### 7.1 Generate planner report
+
+    python -m src.generate_planner_report
+
+### 7.2 Expected output
+
+    Planner report generated successfully.
+    Report file: data/processed/planner_environmental_report.txt
+    Inserted environmental summaries: 1
+
+The report is generated into:
+
+    data/processed/planner_environmental_report.txt
+
+This file is generated output and ignored by Git.
+
+## 8. Query and Verification Routine
+
+### 8.1 Query accessible data
+
+    python -m src.query_environmental_data
+
+This checks that the stored data can be used by downstream consumers.
+
+The query script covers:
+
+ - latest readings by station
+ - recent warning events
+ - historical averages by location and metric
+ - failed measurements
+ - batch run status
+
+### 8.2 Verify MongoDB collections
+
+    python -m src.verify_mongodb_data
+
+This prints collection counts and example documents from the main collections.
+
+Important collections to check:
+
+| Collection                | Expected purpose                       |
+| ------------------------- | -------------------------------------- |
+| `raw_measurements`        | original generated records             |
+| `validated_measurements`  | valid records                          |
+| `failed_measurements`     | invalid records with validation errors |
+| `warning_events`          | warning-relevant records               |
+| `batch_runs`              | batch execution metadata               |
+| `environmental_summaries` | planner report summaries               |
+
+---
+
+## 9. Dashboard Monitoring
+
+Start the dashboard with:
+
+    streamlit run src/dashboard.py
+
+The dashboard usually opens at:
+
+    http://localhost:8501
+
+The dashboard should be used to monitor:
+
+| Dashboard area          | Operational meaning                          |
+| ----------------------- | -------------------------------------------- |
+| Validated measurements  | volume of usable stored data                 |
+| Warning events          | number of warning-relevant records           |
+| Failed measurements     | data quality problems                        |
+| Batch runs              | operational execution history                |
+| Environmental summaries | generated reporting outputs                  |
+| Warning charts          | warning concentration by location and metric |
+| Failed-record table     | validation errors requiring review           |
+| Batch run table         | status, processed records and failed records |
+
+The dashboard is described in the README as a lightweight prototype that demonstrates data accessibility and usability, not as a production front-end.
+
+---
+
+## 10. Failure Handling
+
+### 10.1 MongoDB unavailable
+
+### Symptoms
+
+ - pipeline does not start
+ - connection error
+ - verification script fails
+ - dashboard cannot load data
+
+### Check
+
+    docker compose ps
+
+### Recovery
+
+    docker compose up -d
+    python -m src.verify_mongodb_data
+
+### Escalation
+
+Escalate if MongoDB does not restart or data cannot be queried after restart.
+
+### 10.2 Invalid sensor records
+
+### Symptoms
+
+ - failed_measurements count increases
+ - dashboard shows failed measurements
+ - query script returns failed records
+ - failure scenario shows validation errors
+
+### Check
+
+    python -m src.query_environmental_data
+
+or open the dashboard and review:
+
+    Failed Measurements and Data Quality Issues
+
+### Expected handling
+
+Invalid records are not inserted into validated_measurements. They are written to failed_measurements with validation errors.
+
+Possible validation errors include:
+
+ - missing required field
+ - invalid numeric value
+ - unknown metric type
+ - out-of-range value
+ - invalid timestamp
+
+The README describes the controlled failure scenario that creates invalid records and stores them in failed_measurements with validation errors.
+
+### 10.3 Duplicate records
+
+### Symptoms
+
+ - same fixed dataset is processed again
+ - validated measurement count does not increase
+ - warning event count does not increase
+
+### Explanation
+
+This is expected behavior for fixed mode. The system uses unique measurement IDs and upsert logic. Duplicate validated measurements and warning events are not inserted again.
+
+### Check
+
+Run fixed mode twice:
+
+    python -m src.batch_pipeline --mode fixed
+    python -m src.batch_pipeline --mode fixed
+    python -m src.verify_mongodb_data
+
+Expected behavior:
+
+ - validated_measurements remains stable
+ - warning_events remains stable after repeated fixed warning processing
+ - batch_runs increases because each execution is a separate operational run
+
+The README explicitly lists unique measurement IDs and upsert logic as reliability mechanisms.
+
+### 10.4 Batch run failed
+
+### Symptoms
+
+ - batch run status is failed
+ - error message appears in batch_runs
+ - pipeline output shows an exception
+
+### Check
+
+    python -m src.query_environmental_data
+
+or check dashboard section:
+
+    Batch Run Health
+
+### Recovery
+
+1. Review the error message in batch_runs.
+2. Check whether MongoDB is running.
+3. Check whether environment variables are correct.
+4. Restart MongoDB if needed.
+5. Re-run the failed pipeline command.
+
+### Escalation
+
+Escalate if repeated batch failures occur or if the same data quality error affects many records.
+
+### 10.5 High warning volume
+
+### Symptoms
+
+ - dashboard shows unusually high warning events
+ - one location dominates warning counts
+ - one metric dominates warning counts
+
+### Check
+
+Use the dashboard filters:
+
+ - location
+ - metric
+ - warning level
+
+### Action
+
+1. Review affected location.
+2. Review affected metric.
+3. Check if sensor values are plausible.
+4. Check if the sensor may be faulty.
+5. Escalate to environmental department if warning values appear plausible.
+
+---
+
+## 11. Controlled Failure Scenario
+
+Run:
+
+    python -m src.simulate_failure_scenarios
+
+Expected result:
+
+    Input records: 6
+    Valid records: 1
+    Failed records: 5
+    Inserted failed records: 5
+    Processed valid batch 1/1
+    Failure scenario completed successfully.
+
+This scenario proves that:
+
+| Case                   | Expected handling                  |
+| ---------------------- | ---------------------------------- |
+| valid record           | stored in `validated_measurements` |
+| missing required field | stored in `failed_measurements`    |
+| invalid numeric value  | stored in `failed_measurements`    |
+| unknown metric type    | stored in `failed_measurements`    |
+| out-of-range value     | stored in `failed_measurements`    |
+| invalid timestamp      | stored in `failed_measurements`    |
+
+This scenario should be used for evidence screenshots and operational validation.
+
+---
+
+## 12. Automated Test Routine
+
+Run:
+
+    python -m pytest -v
+
+Expected result:
+
+    24 passed
+
+The test suite covers:
+
+ - sensor simulator
+ - data validator
+ - batch processor
+ - warning processor
+
+The README documents the current test coverage and expected result.
+
+---
+
+## 13. Standard Demonstration Sequence
+
+Use this sequence for a complete local demonstration:
+
+    source .venv/bin/activate
+    docker compose up -d
+
+    python -m src.batch_pipeline --mode fixed
+    python -m src.stream_warning_processor --mode fixed
+    python -m src.simulate_failure_scenarios
+    python -m src.batch_pipeline --mode new-batch
+    python -m src.stream_warning_processor --mode new-batch
+
+    python -m src.verify_mongodb_data
+    python -m src.query_environmental_data
+    python -m src.generate_planner_report
+
+    python -m pytest -v
+    streamlit run src/dashboard.py
+
+This is the same general demonstration sequence documented in the README.
+
+---
+
+## 14. Operational Monitoring Checklist
+
+Before each run:
+
+ - Python virtual environment is active.
+ - Docker Desktop is running.
+ - MongoDB container is running.
+ - .env file exists.
+ - Latest code is committed or intentionally uncommitted.
+
+After each batch run:
+
+ - Batch pipeline completed successfully.
+ - batch_runs contains the latest execution.
+ - records_processed matches expected valid records.
+ - records_failed is reviewed.
+ - Failed records are checked if count is greater than zero.
+ - Dashboard loads successfully.
+ - Query script runs successfully.
+
+Before documentation screenshots:
+
+ - Run fixed batch.
+ - Run new-batch batch.
+ - Run warning processor.
+ - Run failure scenario.
+ - Run verification script.
+ - Run query script.
+ - Run tests.
+ - Open dashboard.
+
+---
+
+## 15. Escalation Rules
+
+Escalate to the responsible tutor or technical reviewer if:
+
+ - MongoDB cannot be started.
+ - the pipeline repeatedly fails without a clear cause.
+ - validation errors affect a large part of the dataset.
+ - warning values appear unrealistic but are not rejected by validation.
+ - dashboard and query scripts show inconsistent counts.
+ - tests fail after changes.
+ - GitHub repository state cannot be reproduced locally.
+
+---
+
+## 16. Current Prototype Limitations
+
+The runbook applies to the local prototype only.
+
+Known limitations:
+
+ - no production scheduler
+ - no cloud deployment
+ - no distributed MongoDB cluster
+ - no Kafka or Spark Streaming
+ - no full multi-document transaction across all collections
+ - no production alerting system
+ - synthetic sensor data only
+
+The README also states that the prototype does not claim to be a production-grade distributed data platform and does not demonstrate CAP trade-offs in practice.
