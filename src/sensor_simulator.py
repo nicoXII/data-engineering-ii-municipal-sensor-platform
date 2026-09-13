@@ -1,6 +1,7 @@
+import argparse
 import csv
 import random
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 
@@ -109,10 +110,20 @@ def generate_value(metric_type: str) -> float:
     return round(random.uniform(lower, upper), 2)
 
 
-def generate_sensor_readings(hours: int = 24, interval_minutes: int = 15) -> list[dict]:
-    random.seed(RANDOM_SEED)
+def generate_sensor_readings(
+    hours: int = 24,
+    interval_minutes: int = 15,
+    start_time: datetime | None = None,
+    fixed_seed: bool = True,
+) -> list[dict]:
+    if fixed_seed:
+        random.seed(RANDOM_SEED)
+    else:
+        random.seed()
 
-    start_time = datetime(2026, 8, 23, 0, 0, 0)
+    if start_time is None:
+        start_time = datetime(2026, 8, 23, 0, 0, 0)
+
     readings = []
 
     number_of_steps = int((hours * 60) / interval_minutes)
@@ -152,6 +163,9 @@ def generate_sensor_readings(hours: int = 24, interval_minutes: int = 15) -> lis
 
     return readings
 
+def get_current_batch_start_time() -> datetime:
+    now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+    return now
 
 def write_readings_to_csv(readings: list[dict], output_file: Path = OUTPUT_FILE) -> None:
     output_file.parent.mkdir(parents=True, exist_ok=True)
@@ -163,17 +177,43 @@ def write_readings_to_csv(readings: list[dict], output_file: Path = OUTPUT_FILE)
 
 
 def main() -> None:
-    readings = generate_sensor_readings()
+    parser = argparse.ArgumentParser(
+        description="Generate municipal environmental sensor readings."
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["fixed", "new-batch"],
+        default="fixed",
+        help="Generation mode. 'fixed' creates deterministic demo data. "
+        "'new-batch' creates data for a current timestamp window.",
+    )
+
+    args = parser.parse_args()
+
+    if args.mode == "fixed":
+        readings = generate_sensor_readings(
+            start_time=datetime(2026, 8, 23, 0, 0, 0),
+            fixed_seed=True,
+        )
+    else:
+        readings = generate_sensor_readings(
+            start_time=get_current_batch_start_time(),
+            fixed_seed=False,
+        )
+
     write_readings_to_csv(readings)
 
     warning_count = sum(1 for reading in readings if reading["status"] == "WARNING")
     critical_count = sum(1 for reading in readings if reading["status"] == "CRITICAL")
 
     print("Municipal sensor data generated successfully.")
+    print(f"Mode: {args.mode}")
     print(f"Output file: {OUTPUT_FILE}")
     print(f"Total records: {len(readings)}")
     print(f"Warning records: {warning_count}")
     print(f"Critical records: {critical_count}")
+    print(f"First timestamp: {readings[0]['timestamp']}")
+    print(f"First measurement ID: {readings[0]['measurement_id']}")
 
 
 if __name__ == "__main__":
