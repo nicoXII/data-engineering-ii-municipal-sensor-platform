@@ -1,9 +1,21 @@
+import argparse
 from datetime import UTC, datetime
 from typing import Any
 
 from src.mongodb_client import MongoDBClient
 from src.sensor_simulator import WARNING_THRESHOLDS, generate_sensor_readings
 
+def get_generation_parameters(mode: str) -> dict:
+    if mode == "fixed":
+        return {
+            "start_time": datetime(2026, 8, 23, 0, 0, 0),
+            "fixed_seed": True,
+        }
+
+    return {
+        "start_time": datetime.now(UTC).replace(minute=0, second=0, microsecond=0),
+        "fixed_seed": False,
+    }
 
 def create_warning_id(measurement_id: str) -> str:
     return f"W-{measurement_id}"
@@ -64,9 +76,23 @@ def detect_warning_events(records: list[dict[str, Any]]) -> list[dict[str, Any]]
 
 
 def main() -> None:
-    print("Starting lightweight near-real-time warning processor.")
+    parser = argparse.ArgumentParser(
+        description="Run the lightweight near-real-time warning processor."
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["fixed", "new-batch"],
+        default="fixed",
+        help="Data generation mode.",
+    )
+    args = parser.parse_args()
 
-    records = generate_sensor_readings()
+    print("Starting lightweight near-real-time warning processor.")
+    print(f"Mode: {args.mode}")
+
+    generation_parameters = get_generation_parameters(args.mode)
+    records = generate_sensor_readings(**generation_parameters)
+
     print(f"Generated recent sensor records: {len(records)}")
 
     warning_events = detect_warning_events(records)

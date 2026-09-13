@@ -1,4 +1,6 @@
+import argparse
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from src import config
 from src.batch_processor import create_batches, count_batches
@@ -6,7 +8,6 @@ from src.batch_run_tracker import BatchRunTracker
 from src.data_validator import split_valid_and_failed_records
 from src.mongodb_client import MongoDBClient
 from src.sensor_simulator import generate_sensor_readings
-from uuid import uuid4
 
 
 def create_batch_run_id() -> str:
@@ -14,16 +15,41 @@ def create_batch_run_id() -> str:
     unique_suffix = uuid4().hex[:8]
     return f"BR-{timestamp}-{unique_suffix}"
 
+def get_generation_parameters(mode: str) -> dict:
+    if mode == "fixed":
+        return {
+            "start_time": datetime(2026, 8, 23, 0, 0, 0),
+            "fixed_seed": True,
+        }
+
+    return {
+        "start_time": datetime.now(UTC).replace(minute=0, second=0, microsecond=0),
+        "fixed_seed": False,
+    }
 
 def main() -> None:
+
+    parser = argparse.ArgumentParser(
+        description="Run the municipal sensor batch pipeline."
+    )
+    parser.add_argument(
+        "--mode",
+        choices=["fixed", "new-batch"],
+        default="fixed",
+        help="Data generation mode.",
+    )
+    args = parser.parse_args()
+
     config.validate_config()
 
     batch_run_id = create_batch_run_id()
 
     print("Starting municipal sensor batch pipeline.")
+    print(f"Mode: {args.mode}")
     print(f"Batch run ID: {batch_run_id}")
 
-    records = generate_sensor_readings()
+    generation_parameters = get_generation_parameters(args.mode)
+    records = generate_sensor_readings(**generation_parameters)
     print(f"Generated records: {len(records)}")
 
     valid_records, failed_records = split_valid_and_failed_records(records)
