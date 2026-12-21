@@ -129,3 +129,44 @@ def test_city_two_day_batch_and_one_day_retry(db, monkeypatch):
         assert all(result[k] == 0 for k in (
             "missing", "unexpected", "mismatched", "duplicates", "invalid"
         ))
+
+
+def test_hourly_report_detects_silent_station_and_recomputes_after_repair(db, tmp_path, monkeypatch):
+    import csv
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from src import hourly_temperature
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "argv", ["test", "--stations", "5", "--days", "2"])
+    first, second = [readings_for_day(FIXED_DAY + timedelta(days=i), 5) for i in range(2)]
+    missing = [r for r in first if r["station_id"] == "CITY-02"]
+    db.create_indexes()
+    db.upsert_validated_batch([r for r in first if r["station_id"] != "CITY-02"] + second)
+    before = db.validated_measurements.count_documents({})
+    with pytest.raises(SystemExit, match="Completeness check failed"):
+        hourly_temperature.main()
+    assert db.validated_measurements.count_documents({}) == before
+    folder = tmp_path / "data/processed"
+    detail, = folder.glob("hourly_temperature_*.csv")
+    profile, = folder.glob("hourly_profile_*.csv")
+
+    def read(path):
+        with path.open(encoding="utf-8", newline="") as file:
+            return list(csv.DictReader(file))
+
+    rows = read(detail)
+    assert len(rows) == 240
+    assert sum(r["mean_c"] == "" for r in rows) == 24
+    assert sum(r["comparable"] == "True" for r in rows) == 120
+    matched = read(profile)
+    assert len(matched) == 120 and all(r["comparable_days"] == "1" for r in matched)
+    assert Decimal(matched[0]["mean_c"]) == Decimal(rows[120]["mean_c"])
+    db.upsert_validated_batch(missing)
+    hourly_temperature.main()
+    assert all(r["comparable_days"] == "2" for r in read(profile))
+    assert len(read(detail)) == 240 and all(r["complete"] == "True" for r in read(detail))
+    saved = detail.read_bytes(), profile.read_bytes()
+    hourly_temperature.main()
+    assert saved == (detail.read_bytes(), profile.read_bytes())

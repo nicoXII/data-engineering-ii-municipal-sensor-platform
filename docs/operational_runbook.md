@@ -172,6 +172,89 @@ The report is generated into:
 
 This file is generated output and ignored by Git.
 
+### 7.3 Hourly temperature and coverage
+
+After the daily import finishes, the municipal data engineer runs the coverage
+check before publishing planner data. The command reads the configured
+validated collection. Python groups temperatures one UTC day at a time.
+The station registry supplies expected sites even when a sensor is silent.
+Use the same station count and database as the import. Run against a stable
+dataset because separate daily reads do not share a snapshot.
+
+For the existing 62-day benchmark, run from the project root.
+
+    MONGODB_DATABASE=municipal_city84_summer python -m src.hourly_temperature --mode new-batch --date 2026-07-01 --days 62 --stations 28
+
+For the previous complete UTC day in a 28-station operational database, use
+`python -m src.hourly_temperature --stations 28 --mode new-batch`.
+For the original four-station demo in its own database, use
+`python -m src.hourly_temperature --mode fixed`.
+
+The summer command should read 166,656 temperatures and produce 41,664 complete
+station-hours with no gaps. The timer includes MongoDB reads, validation,
+aggregation and both CSV exports. It excludes the connection check.
+
+The reports are stored under `data/processed/`. Repeating a time window with
+the same station count replaces its reports, even across databases. Archive
+any evidence you need before repeating the command. A failed read leaves
+previous exports in place. Check the exit status before publishing.
+
+| File | Purpose |
+| --- | --- |
+| `hourly_temperature_28stations_2026-07-01_62d.csv` | One row per station and UTC hour, including failed hours. |
+| `hourly_profile_28stations_2026-07-01_62d.csv` | One row per station and hour of day, with the matched mean and number of included and excluded days. |
+
+An hour starting at 13:00 UTC covers 13:00, 13:15, 13:30 and 13:45. A value
+at 14:00 belongs to the next hour. A valid high temperature still counts.
+The hour requires four distinct slots, the registered temperature sensor and
+location, a valid quality flag, the expected unit and a plausible value.
+The input timestamp contract is the simulator's ISO 8601 UTC format.
+
+- `complete` indicates that a station-hour qualifies for a mean in degrees Celsius.
+  A blank `mean_c` indicates insufficient quality. No values are imputed.
+- `missing_minutes` lists slots lacking a valid value. `duplicate_minutes`
+  lists repeated timestamps. Read both as text. `off_grid` counts unexpected
+  times and `invalid` counts rejected on-grid records. A duplicate invalidates
+  the hour even if all four slots are present.
+- `comparable` requires all selected stations to be complete in the same UTC hour.
+  If one station misses 13:15, other stations retain their individual 13:00
+  means. All stations omit that date from the 13:00 profile. Other hours
+  remain eligible. The profile mean is blank when no matching days remain.
+  Check `comparable_days` before using a profile. Missing days can bias comparisons.
+
+A non-zero exit with a completeness warning leaves the two diagnostic CSVs
+available. Filter the detail file for `complete=False`. Check the station,
+sensor, source timestamps and batch history. Escalate a silent sensor to the
+field team. After correcting an import fault, replay the affected day with
+the same configuration and regenerate the report. Investigate conflicting
+IDs or duplicates before replay. Do not treat an incomplete hour as zero.
+
+To exercise the silent-station case safely, use the isolated MongoDB test.
+It omits one site on day one, checks day two, restores the missing inputs
+and verifies that a repeat export is identical.
+
+    TEST_MONGODB_URI="$(python -c 'from src.config import MONGODB_URI; print(MONGODB_URI or "")')" python -m pytest -q tests/test_mongodb_source.py -k hourly
+
+### 7.4 Read-only outage exercise
+
+Run on a stable, complete summer benchmark. Use the actual database suffix
+if applicable. The script only reads validated temperatures. It writes the
+three pairs of CSVs to temporary directories and retains a short text report.
+
+    MONGODB_DATABASE=municipal_city84_summer python -m src.simulate_sensor_outage
+
+An expected completeness failure in the middle step must be followed by a
+successful replay. The final process exits successfully only if all three
+stages meet the expected counts and both replay files match the baseline.
+Save the terminal output and `data/processed/sensor_outage_CITY-07_2026-07-20_13UTC.txt`
+after a successful run. A failed run may leave an older report on disk.
+
+If the baseline fails, check the selected database and review section 7.3.
+If the replay differs, check for concurrent writes or changed inputs. For a
+real sensor outage, verify whether delayed readings exist upstream. Retain
+the gap if values cannot be retrieved. Escalate missing feeds to the field
+team and inform the planner of any excluded hours.
+
 ## 8. Query and Verification Routine
 
 ### 8.1 Query accessible data
@@ -409,9 +492,9 @@ Run:
 
 Expected result:
 
-    44 passed, 6 skipped
+    63 passed, 7 skipped
 
-See README section 11 to include the six optional database tests. With these enabled, expect 50 passing tests.
+See README section 11 to include the seven optional database tests. With these enabled, expect 70 passing tests.
 
 The test suite covers:
 

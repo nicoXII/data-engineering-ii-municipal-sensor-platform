@@ -72,12 +72,14 @@ This prototype checks values after a batch is stored. A nightly import alone wou
     │   ├── dashboard.py
     │   ├── data_validator.py
     │   ├── generate_planner_report.py
+    │   ├── hourly_temperature.py
     │   ├── measurement_window.py
     │   ├── metric_rules.py
     │   ├── mongodb_client.py
     │   ├── query_environmental_data.py
     │   ├── sensor_simulator.py
     │   ├── simulate_failure_scenarios.py
+    │   ├── simulate_sensor_outage.py
     │   ├── stream_warning_processor.py
     │   ├── verify_mongodb_data.py
     │   └── verify_warning_consistency.py
@@ -85,7 +87,9 @@ This prototype checks values after a batch is stored. A nightly import alone wou
     │   ├── test_batch_processor.py
     │   ├── test_city_scenario.py
     │   ├── test_data_validator.py
+    │   ├── test_hourly_temperature.py
     │   ├── test_mongodb_source.py
+    │   ├── test_sensor_outage.py
     │   ├── test_shared_source.py
     │   ├── test_sensor_simulator.py
     │   └── test_warning_processor.py
@@ -253,6 +257,33 @@ The date selects the first day. Without a date, new-batch mode takes the last re
 
 With 84 sensors at constant sampling frequency, one, two and three 365-day years yield 2,943,360, 5,886,720 and 8,830,080 readings respectively. Add 8,064 per leap day. These projections assume full coverage and a fixed network. The summer sample exercises about 17% of one year's volume and excludes winter conditions. Storage estimates must also include raw copies, warnings, indexes and logs.
 
+### 8.8 Compare hourly temperatures across sites
+
+Use the stored summer sample after a successful 62-day import. Substitute your
+database name if you used a benchmark suffix. The command reads validated
+temperatures and writes two CSV reports. It does not import data or update MongoDB.
+
+    MONGODB_DATABASE=municipal_city84_summer python -m src.hourly_temperature --mode new-batch --date 2026-07-01 --days 62 --stations 28
+
+Each station needs exactly one valid temperature at minutes 00, 15, 30 and 45
+of each UTC hour. Missing, duplicate, off-grid or invalid readings leave the
+hourly mean blank. A complete summer run produces 41,664 station-hours from
+166,656 temperature readings. The report also builds 672 profiles, one for
+each station and hour of the day. A profile compares only dates when every
+selected station has a complete reading set for that hour.
+
+See [the hourly reporting procedure](docs/operational_runbook.md#73-hourly-temperature-and-coverage)
+for the CSV fields, failure handling and a test with a silent station.
+
+### 8.9 Simulate the loss of one temperature sensor
+
+    MONGODB_DATABASE=municipal_city84_summer python -m src.simulate_sensor_outage
+
+The read-only experiment withholds four observations during the hottest
+station-hour in the summer sample. It verifies how the planner report handles
+missing data and checks both replay files against the baseline. See the
+[hourly analysis and outage results](docs/hourly_results.md).
+
 ## 9. Failure Scenario Simulation
 
 The project includes a controlled failure scenario:
@@ -324,9 +355,11 @@ Current test coverage includes:
 | `test_warning_processor.py` | warning levels, critical levels, unknown metrics, warning event creation and filtering                                |
 | `test_shared_source.py` | date selection, consistency checks and rejected values |
 | `test_city_scenario.py` | station coverage, quarter-hour slots, seasonal variation, reproducible CSV and date boundaries |
-| `test_mongodb_source.py` | opt-in integration checks for persistence, replay, conflicting IDs and multi-day city imports |
+| `test_hourly_temperature.py` | hourly means, missing and duplicate slots, quality checks, comparison rules and interrupted exports |
+| `test_sensor_outage.py` | sensor isolation, report replay and incomplete baseline handling |
+| `test_mongodb_source.py` | opt-in checks for persistence, replay, conflicting IDs, multi-day imports and hourly gap recovery |
 
-The default run skips six MongoDB integration tests. To include them, set `TEST_MONGODB_URI` to a local test server with permission to create and drop temporary databases. Each test uses a new UUID-based database and drops only that test database during cleanup. With a local test instance configured in `.env`, run
+The default run skips seven MongoDB integration tests. To include them, set `TEST_MONGODB_URI` to a local test server with permission to create and drop temporary databases. Each test uses a new UUID-based database and drops only that test database during cleanup. With a local test instance configured in `.env`, run
 
     TEST_MONGODB_URI="$(python -c 'from src.config import MONGODB_URI; print(MONGODB_URI or "")')" python -m pytest -q
 
