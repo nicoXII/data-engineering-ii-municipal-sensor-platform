@@ -87,7 +87,7 @@ def test_replay_reads_database_without_generating_a_day(db, monkeypatch):
 
 def test_rejected_record_never_reaches_warnings(db, monkeypatch):
     bad = {**readings_for_day(FIXED_DAY)[0], "value": 41, "unit": "ppm"}
-    monkeypatch.setattr(batch_pipeline, "readings_for_day", lambda day: [bad])
+    monkeypatch.setattr(batch_pipeline, "readings_for_day", lambda day, stations: [bad])
     monkeypatch.setattr(sys, "argv", ["test"])
     batch_pipeline.main()
     assert db.failed_measurements.count_documents({}) == 1
@@ -106,3 +106,26 @@ def test_replay_only_repairs_the_selected_utc_day(db, monkeypatch):
     assert verify_day(db, days[0])["missing"] == 1
     assert verify_day(db, days[1])["missing"] == 0
     assert db.warning_events.count_documents({}) == 1
+
+
+def test_city_two_day_batch_and_one_day_retry(db, monkeypatch):
+    args = ["test", "--mode", "new-batch", "--date", "2026-07-01", "--stations", "28"]
+    monkeypatch.setattr(sys, "argv", [*args, "--days", "2"])
+    batch_pipeline.main()
+    assert db.batch_runs.count_documents({
+        "status": "completed", "records_processed": 8064, "batch_count": 9
+    }) == 2
+    warnings = db.warning_events.count_documents({})
+    assert warnings > 0
+    monkeypatch.setattr(sys, "argv", args)
+    batch_pipeline.main()
+    assert db.raw_measurements.count_documents({}) == 16128
+    assert db.validated_measurements.count_documents({}) == 16128
+    assert db.failed_measurements.count_documents({}) == 0
+    assert db.warning_events.count_documents({}) == warnings
+    for day in (date(2026, 7, 1), date(2026, 7, 2)):
+        result = verify_day(db, day)
+        assert result["readings"] == 8064
+        assert all(result[k] == 0 for k in (
+            "missing", "unexpected", "mismatched", "duplicates", "invalid"
+        ))

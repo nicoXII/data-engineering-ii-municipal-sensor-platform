@@ -1,9 +1,12 @@
 import csv
 import random
+from collections import Counter
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 
-from src.measurement_window import FIXED_DAY, parse_day
+from src.city_scenario import city_stations, city_value
+from src.measurement_window import DEMO_STATIONS, FIXED_DAY, parse_simulation
 from src.metric_rules import EXPECTED_UNITS, calculate_status
 
 
@@ -96,6 +99,7 @@ def generate_sensor_readings(
     start_time: datetime | None = None,
     fixed_seed: bool = True,
     seed: int = RANDOM_SEED,
+    station_count: int = DEMO_STATIONS,
 ) -> list[dict]:
     rng = random.Random(seed if fixed_seed else None)
     if start_time is None:
@@ -105,6 +109,14 @@ def generate_sensor_readings(
     else:
         start_time = start_time.astimezone(UTC)
 
+    if hours <= 0 or interval_minutes <= 0:
+        raise ValueError("Hours and interval_minutes must be positive.")
+    stations = STATIONS if station_count == DEMO_STATIONS else city_stations(station_count)
+    # Independent random streams keep existing city sites stable as sites are added.
+    site_rngs = {
+        site["station_id"]: random.Random(f"{seed}:{site['station_id']}" if fixed_seed else None)
+        for site in stations
+    } if station_count != DEMO_STATIONS else {}
     readings = []
 
     number_of_steps = int((hours * 60) / interval_minutes)
@@ -112,14 +124,19 @@ def generate_sensor_readings(
     for step in range(number_of_steps):
         timestamp = start_time + timedelta(minutes=step * interval_minutes)
 
-        for station in STATIONS:
+        for station in stations:
             station_id = station["station_id"]
             location = station["location"]
 
             for metric_type, sensor_config in station["sensors"].items():
                 sensor_id = sensor_config["sensor_id"]
                 unit = sensor_config["unit"]
-                value = generate_value(metric_type, rng)
+                if station_count == DEMO_STATIONS:
+                    value = generate_value(metric_type, rng)
+                else:
+                    value = city_value(
+                        metric_type, timestamp, station["temperature_offset"], site_rngs[station_id]
+                    )
 
                 reading = {
                     "measurement_id": create_measurement_id(
@@ -145,39 +162,51 @@ def generate_sensor_readings(
     return readings
 
 
-def readings_for_day(day: date) -> list[dict]:
+def readings_for_day(day: date, station_count: int = DEMO_STATIONS) -> list[dict]:
     # The demo day retains its original seed even when selected explicitly.
     return generate_sensor_readings(
         start_time=datetime.combine(day, time.min, tzinfo=UTC),
         seed=RANDOM_SEED if day == FIXED_DAY else day.toordinal(),
+        station_count=station_count,
     )
 
 
-def write_readings_to_csv(readings: list[dict], output_file: Path = OUTPUT_FILE) -> None:
+def write_readings_to_csv(
+    readings: Iterable[dict], output_file: Path = OUTPUT_FILE
+) -> tuple[int, Counter]:
+    """Stream rows to disk and return the sensor count and status totals."""
     output_file.parent.mkdir(parents=True, exist_ok=True)
-
-    with output_file.open(mode="w", newline="", encoding="utf-8") as csv_file:
-        writer = csv.DictWriter(csv_file, fieldnames=FIELDNAMES)
+    sensors = set()
+    counts = Counter()
+    with output_file.open(mode="w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=FIELDNAMES)
         writer.writeheader()
-        writer.writerows(readings)
+        for row in readings:
+            writer.writerow(row)
+            sensors.add(row["sensor_id"])
+            counts[row["status"]] += 1
+    return len(sensors), counts
 
 
 def main() -> None:
-    day = parse_day("Export a preview of the simulated UTC day.")
-    readings = readings_for_day(day)
-    write_readings_to_csv(readings)
-
-    warning_count = sum(1 for reading in readings if reading["status"] == "WARNING")
-    critical_count = sum(1 for reading in readings if reading["status"] == "CRITICAL")
+    plan = parse_simulation("Export simulated sensor readings for complete UTC days.")
+    output = OUTPUT_FILE
+    if plan.stations != DEMO_STATIONS or plan.days != 1:
+        output = OUTPUT_FILE.with_name(
+            f"municipal_{plan.stations}stations_{plan.start}_{plan.days}d.csv"
+        )
+    rows = (row for day in plan.dates() for row in readings_for_day(day, plan.stations))
+    sensor_count, counts = write_readings_to_csv(rows, output)
 
     print("Municipal sensor data generated successfully.")
-    print(f"UTC day: {day}")
-    print(f"Output file: {OUTPUT_FILE}")
-    print(f"Total records: {len(readings)}")
-    print(f"Warning records: {warning_count}")
-    print(f"Critical records: {critical_count}")
-    print(f"First timestamp: {readings[0]['timestamp']}")
-    print(f"First measurement ID: {readings[0]['measurement_id']}")
+    print(f"Start date (UTC): {plan.start}")
+    print(f"Days: {plan.days}")
+    print(f"Stations: {plan.stations}")
+    print(f"Sensors: {sensor_count}")
+    print(f"Output file: {output}")
+    print(f"Total records: {counts.total()}")
+    print(f"Warning records: {counts['WARNING']}")
+    print(f"Critical records: {counts['CRITICAL']}")
 
 
 if __name__ == "__main__":

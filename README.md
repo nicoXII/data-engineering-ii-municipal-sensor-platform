@@ -67,6 +67,7 @@ This prototype checks values after a batch is stored. A nightly import alone wou
     │   ├── batch_pipeline.py
     │   ├── batch_processor.py
     │   ├── batch_run_tracker.py
+    │   ├── city_scenario.py
     │   ├── config.py
     │   ├── dashboard.py
     │   ├── data_validator.py
@@ -82,6 +83,7 @@ This prototype checks values after a batch is stored. A nightly import alone wou
     │   └── verify_warning_consistency.py
     ├── tests/
     │   ├── test_batch_processor.py
+    │   ├── test_city_scenario.py
     │   ├── test_data_validator.py
     │   ├── test_mongodb_source.py
     │   ├── test_shared_source.py
@@ -175,7 +177,7 @@ The simulator command is an optional CSV preview. It overwrites the local previe
 
     python -m src.sensor_simulator --mode fixed
 
-Fixed mode represents 23 August 2026. New-batch mode defaults to yesterday in UTC. The simulator uses a repeatable seed per date. A retry of the same day reuses the same 1,152 measurement IDs and values. Use an explicit completed date for additional days or retries across midnight.
+The default demo has four stations and twelve sensors. Fixed mode represents 23 August 2026. New-batch mode defaults to yesterday in UTC. The simulator uses a repeatable seed per date. A retry of the same day reuses the same 1,152 measurement IDs and values. Use an explicit completed date for additional days or retries across midnight.
 
 ### 8.2 Load and verify
 
@@ -222,6 +224,34 @@ The report file is ignored by Git because it is generated output.
     python -m src.verify_mongodb_data
 
 This script prints document counts and example documents from the main MongoDB collections.
+
+### 8.7 Simulate a larger city
+
+The original four-station demo remains available without arguments. Select 5 to 28 stations for a separate synthetic network with stable IDs from `CITY-01` to `CITY-28`. The two networks have distinct IDs. Use a separate database for each experiment because reports and warning checks read all matching stations.
+
+    python -m src.sensor_simulator --stations 28
+    export MONGODB_DATABASE=municipal_city84_demo
+    python -m src.batch_pipeline --stations 28
+    python -m src.verify_warning_consistency
+
+The CSV preview needs no database. The batch pipeline uses the same deterministic generator directly. The verification and warning replay commands read one stored UTC day and require no station argument. Use the same database setting when starting the dashboard.
+
+At full size there are seven sites of each neighbourhood type. Each site measures temperature and humidity, plus noise in the city centre, PM2.5 in parks, smoke in industrial areas or CO2 in residential districts. Simulated temperatures combine annual and daily cycles, a nine-day fluctuation, a neighbourhood offset and random variation. These assumptions allow hourly comparisons. They cannot establish real temperature differences between neighbourhoods.
+
+| Scenario | Sensors | Readings per complete UTC day | Days | Total readings |
+| --- | ---: | ---: | ---: | ---: |
+| Original demo | 12 | 1,152 | 1 | 1,152 |
+| City | 84 | 8,064 | 1 | 8,064 |
+| City, 1 July to 31 August 2026 inclusive | 84 | 8,064 | 62 | 499,968 |
+
+Each sensor produces four readings per hour, from 00:00 through 23:45 UTC. To generate the summer sample, choose either the CSV preview or the database import. Use a fresh database name for a new measurement of import performance.
+
+    python -m src.sensor_simulator --stations 28 --mode new-batch --date 2026-07-01 --days 62
+    MONGODB_DATABASE=municipal_city84_summer python -m src.batch_pipeline --stations 28 --mode new-batch --date 2026-07-01 --days 62
+
+The date selects the first day. Without a date, new-batch mode takes the last requested number of complete UTC days. Both commands process the period one day at a time. Every imported day has its own run ID. A retry of the same dates reuses the same measurement IDs and values.
+
+With 84 sensors at constant sampling frequency, one, two and three 365-day years yield 2,943,360, 5,886,720 and 8,830,080 readings respectively. Add 8,064 per leap day. These projections assume full coverage and a fixed network. The summer sample exercises about 17% of one year's volume and excludes winter conditions. Storage estimates must also include raw copies, warnings, indexes and logs.
 
 ## 9. Failure Scenario Simulation
 
@@ -293,9 +323,10 @@ Current test coverage includes:
 | `test_batch_processor.py`   | batch splitting, empty input, invalid batch size                                                                      |
 | `test_warning_processor.py` | warning levels, critical levels, unknown metrics, warning event creation and filtering                                |
 | `test_shared_source.py` | date selection, consistency checks and rejected values |
-| `test_mongodb_source.py` | opt-in integration checks for persistence, replay and conflicting IDs |
+| `test_city_scenario.py` | station coverage, quarter-hour slots, seasonal variation, reproducible CSV and date boundaries |
+| `test_mongodb_source.py` | opt-in integration checks for persistence, replay, conflicting IDs and multi-day city imports |
 
-The default run skips five MongoDB integration tests. To include them, set `TEST_MONGODB_URI` to a local test server with permission to create and drop temporary databases. Each test uses a new UUID-based database and drops only that test database during cleanup. With a local test instance configured in `.env`, run
+The default run skips six MongoDB integration tests. To include them, set `TEST_MONGODB_URI` to a local test server with permission to create and drop temporary databases. Each test uses a new UUID-based database and drops only that test database during cleanup. With a local test instance configured in `.env`, run
 
     TEST_MONGODB_URI="$(python -c 'from src.config import MONGODB_URI; print(MONGODB_URI or "")')" python -m pytest -q
 

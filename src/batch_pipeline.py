@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from uuid import uuid4
 
 from src import config
@@ -6,7 +6,7 @@ from src.batch_processor import create_batches, count_batches
 from src.batch_run_tracker import BatchRunTracker
 from src.data_validator import split_valid_and_failed_records
 from src.mongodb_client import MongoDBClient
-from src.measurement_window import parse_day
+from src.measurement_window import parse_simulation
 from src.sensor_simulator import readings_for_day
 from src.stream_warning_processor import process_stored_readings
 
@@ -17,17 +17,17 @@ def create_batch_run_id() -> str:
     return f"BR-{timestamp}-{unique_suffix}"
 
 
-def main() -> None:
-    day = parse_day("Load one simulated UTC day and derive warnings after each batch.")
-    config.validate_config()
-
+def load_day(day: date, stations: int) -> tuple[int, int, int]:
+    """Record each day separately so long imports can be replayed by date."""
     batch_run_id = create_batch_run_id()
 
     print("Starting municipal sensor batch pipeline.")
     print(f"UTC day: {day}")
     print(f"Batch run ID: {batch_run_id}")
 
-    records = readings_for_day(day)
+    records = readings_for_day(day, stations)
+    print(f"Stations: {stations}")
+    print(f"Sensors: {len({row['sensor_id'] for row in records})}")
     print(f"Generated records: {len(records)}")
 
     valid_records, failed_records = split_valid_and_failed_records(records)
@@ -54,7 +54,7 @@ def main() -> None:
 
         tracker.start_batch_run(
             batch_run_id=batch_run_id,
-            source=f"sensor_simulator:{day}",
+            source=f"sensor_simulator:{day}:{stations}stations",
             records_expected=len(records),
             batch_size=config.BATCH_SIZE,
             batch_count=batch_count,
@@ -100,7 +100,7 @@ def main() -> None:
         )
 
         print(f"Detected warning events: {warning_count}")
-        print("Batch pipeline completed successfully.")
+        print("Daily import completed successfully.")
         print(
             "Validated documents in MongoDB: "
             f"{client.count_documents(config.VALIDATED_COLLECTION)}"
@@ -109,6 +109,8 @@ def main() -> None:
             "Batch run documents in MongoDB: "
             f"{client.count_documents(config.BATCH_RUN_COLLECTION)}"
         )
+
+        return len(valid_records), records_failed, warning_count
 
     except Exception as error:
         tracker.fail_batch_run(
@@ -124,6 +126,22 @@ def main() -> None:
 
     finally:
         client.close()
+
+
+def main() -> None:
+    plan = parse_simulation("Import one or more complete UTC days in daily batches.")
+    config.validate_config()
+    valid = rejected = warnings = 0
+    for day in plan.dates():
+        day_valid, day_rejected, day_warnings = load_day(day, plan.stations)
+        valid += day_valid
+        rejected += day_rejected
+        warnings += day_warnings
+    print(f"Days processed: {plan.days}")
+    print(f"Valid readings processed: {valid}")
+    print(f"Rejected readings: {rejected}")
+    print(f"Warnings detected: {warnings}")
+    print("Batch pipeline completed successfully.")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,4 @@
+case,database,started_utc,first_day,days,sensors,batch_size,completed_batches,raw,validated,rejected,warnings,daily_runs,failed_runs,consistency,import_seconds,readings_per_second,python_peak_rss_mib,query_p50_ms,query_p95_ms,synced,logical_bytes,storage_bytes,index_bytes,allocated_mib,python,pymongo,mongodb,os,arch
+demo,municipal_bench12_day,2026-12-21T18:14:04.743661+00:00,2026-08-23,1,12,1000,2,1152,1152,0,389,1,0,PASS,0.2063,5583.65,45.86,0.4254,0.4782,True,1047863,241664,688128,0.89,3.14.3,4.18.1,7.0.50,Darwin,arm64
+city,municipal_bench84_day,2026-12-21T18:14:05.408822+00:00,2026-08-23,1,84,1000,9,8064,8064,0,691,1,0,PASS,0.7714,10454.02,73.23,0.4562,0.7765,True,6219022,1114112,1548288,2.54,3.14.3,4.18.1,7.0.50,Darwin,arm64
+summer,municipal_city84_summer,2026-12-21T18:14:06.616624+00:00,2026-07-01,62,84,1000,558,499968,499968,0,49935,62,0,PASS,50.3752,9924.88,74.78,0.6291,0.9119,True,389101357,66150400,78352384,137.81,3.14.3,4.18.1,7.0.50,Darwin,arm64

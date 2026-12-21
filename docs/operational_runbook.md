@@ -103,6 +103,44 @@ The 23 August 2026 sample has 1,152 readings and 389 warning events. Check for z
 
 The default day is yesterday in UTC. Record the printed UTC day. To retry later, append `--date YYYY-MM-DD` to both new-batch commands using that date. A second run on the same UTC day is a replay.
 
+### 5.1 City simulation
+
+Keep the larger sample separate from the original demo. Use a fresh database for the first run. For 23 August 2026, expect 8,064 readings, zero rejected rows and 691 warning events (587 warning and 104 critical). At batch size 1,000, each day has eight full batches and one batch of 64.
+
+    export MONGODB_DATABASE=municipal_city84_demo
+    python -m src.batch_pipeline --stations 28
+    python -m src.verify_warning_consistency
+
+For the 62-day sample, check available disk space first. Allow room for raw and validated copies, indexes, logs and warnings. Choose a separate database and keep the same terminal open for verification.
+
+    export MONGODB_DATABASE=municipal_city84_summer
+    python -m src.batch_pipeline --stations 28 --mode new-batch --date 2026-07-01 --days 62
+    python -m src.verify_mongodb_data
+
+A clean run should contain 499,968 raw and 499,968 validated readings, 49,935 warning events, zero rejected rows and 62 completed daily runs. For a read-only consistency check across all days, run the following from the project root.
+
+```bash
+python - <<'PYTHON'
+from datetime import date, timedelta
+from src.mongodb_client import MongoDBClient
+from src.verify_warning_consistency import verify_day
+
+client = MongoDBClient()
+try:
+    for offset in range(62):
+        day = date(2026, 7, 1) + timedelta(days=offset)
+        result = verify_day(client, day)
+        defects = ("missing", "unexpected", "mismatched", "duplicates", "invalid")
+        if result["readings"] != 8064 or any(result[k] for k in defects):
+            raise SystemExit(f"{day} failed: {result}")
+    print("All 62 days passed.")
+finally:
+    client.close()
+PYTHON
+```
+
+The importer stops on an error. Inspect the last printed UTC date and run ID. After resolving the cause, repeat the failed day and the remaining dates with the original station count. For example, if 30 August failed, use `python -m src.batch_pipeline --stations 28 --mode new-batch --date 2026-08-30 --days 2`. A retry adds run logs. Existing valid readings and warnings keep their IDs. There is no automatic checkpoint resume. Restore the original database setting after the experiment.
+
 ## 6. Warning recovery
 
 The pipeline derives warnings from MongoDB after each validated batch. If a write to the warning collection fails, inspect the run log. For a completed input day, replay and verify it, for example
@@ -371,9 +409,9 @@ Run:
 
 Expected result:
 
-    34 passed, 5 skipped
+    44 passed, 6 skipped
 
-See README section 11 to include the five optional database tests.
+See README section 11 to include the six optional database tests. With these enabled, expect 50 passing tests.
 
 The test suite covers:
 
