@@ -1,6 +1,6 @@
 from typing import Any
 
-from pymongo import ASCENDING, MongoClient, UpdateOne
+from pymongo import ASCENDING, InsertOne, MongoClient, UpdateOne
 from pymongo.collection import Collection
 from pymongo.database import Database
 
@@ -11,6 +11,7 @@ def remove_mongodb_id(record: dict[str, Any]) -> dict[str, Any]:
     cleaned_record = record.copy()
     cleaned_record.pop("_id", None)
     return cleaned_record
+
 
 class MongoDBClient:
     def __init__(self) -> None:
@@ -47,6 +48,9 @@ class MongoDBClient:
         self.validated_measurements.create_index([("status", ASCENDING)])
         self.validated_measurements.create_index([("quality_flag", ASCENDING)])
         self.validated_measurements.create_index(
+            [("station_id", ASCENDING), ("metric_type", ASCENDING), ("timestamp", ASCENDING)]
+        )
+        self.validated_measurements.create_index(
             [("station_id", ASCENDING), ("timestamp", ASCENDING)]
         )
         self.validated_measurements.create_index(
@@ -62,6 +66,7 @@ class MongoDBClient:
         self.warning_events.create_index([("metric_type", ASCENDING)])
         self.warning_events.create_index([("warning_level", ASCENDING)])
         self.warning_events.create_index([("created_at", ASCENDING)])
+        self.warning_events.create_index([("measurement_timestamp", ASCENDING)])
 
         self.batch_runs.create_index([("batch_run_id", ASCENDING)], unique=True)
         self.batch_runs.create_index([("status", ASCENDING)])
@@ -80,11 +85,17 @@ class MongoDBClient:
 
     def upsert_validated_batch(self, records: list[dict[str, Any]]) -> int:
         if not records:
-         return 0
+            return 0
 
         operations = [
             UpdateOne(
-                {"measurement_id": record["measurement_id"]},
+                # A changed value for an existing ID must fail the unique index,
+                # rather than silently rewriting history during a retry.
+                {
+                    "measurement_id": record["measurement_id"],
+                    "value": record["value"],
+                    "unit": record["unit"],
+                },
                 {"$set": remove_mongodb_id(record)},
                 upsert=True,
             )
@@ -111,10 +122,18 @@ class MongoDBClient:
         if not records:
             return 0
 
-        raw_records = [remove_mongodb_id(record) for record in records]
-
-        result = self.raw_measurements.insert_many(raw_records)
-        return len(result.inserted_ids)
+        operations = [
+            UpdateOne(
+                {"_id": record["measurement_id"]},
+                {"$setOnInsert": remove_mongodb_id(record)},
+                upsert=True,
+            )
+            if record.get("measurement_id")
+            else InsertOne(remove_mongodb_id(record))
+            for record in records
+        ]
+        result = self.raw_measurements.bulk_write(operations, ordered=False)
+        return result.upserted_count + result.inserted_count
 
     def insert_warning_events(self, warning_events: list[dict[str, Any]]) -> int:
         if not warning_events:
@@ -123,7 +142,10 @@ class MongoDBClient:
         operations = [
             UpdateOne(
                 {"warning_id": warning_event["warning_id"]},
-                {"$set": warning_event},
+                {
+                    "$set": {k: v for k, v in warning_event.items() if k != "created_at"},
+                    "$setOnInsert": {"created_at": warning_event["created_at"]},
+                },
                 upsert=True,
             )
             for warning_event in warning_events

@@ -1,14 +1,14 @@
 # Municipal Environmental Sensor Data Platform
 
-This repository contains a revised Data Engineering II prototype for Task 1.1.1: choosing a suitable database and storing sensor data in batches.
+This repository contains a revised Data Engineering II prototype for Task 1.1: choosing a suitable database and storing sensor data in batches.
 
-The project implements a municipal environmental sensor data platform with batch-based MongoDB storage, lightweight near-real-time warning support, data quality checks, recovery tracking, query access, reporting, automated tests and a small dashboard.
+The project implements a municipal environmental sensor data platform with batch-based MongoDB storage, warning checks after each stored batch, data quality checks, recovery tracking, query access, reporting, automated tests and a small dashboard.
 
 ## 1. Project Purpose
 
 The prototype is based on a municipal environmental monitoring scenario. A municipality collects environmental measurements from sensors distributed across different city locations. The data is intended to support two main use cases:
 
-1. **Near-real-time warning support**  
+1. **Warning support**
    Warning-relevant sensor measurements are identified and written to a dedicated MongoDB collection. This output can later be used by a citizen-facing warning application.
 
 2. **Batch-based historical storage and reporting**  
@@ -18,36 +18,23 @@ The system is not intended to be a full production platform. It is a local, repr
 
 ## 2. Architecture Overview
 
-The project follows a lightweight Lambda-inspired architecture.
+The simulator generates each UTC day in the batch pipeline. The loader separates rejected readings, stores valid ones, then reads each confirmed batch back by measurement ID. Both reporting and warning detection use `validated_measurements`. A separate replay command can reconstruct missing warnings without running the simulator.
 
-    Municipal sensor simulator
-            ↓
-    Generated environmental sensor readings
-            ↓
-    Validation and quality checks
-            ↓
-    ────────────────────────────────────────
-    Path A: Near-real-time warning path
-            ↓
-    Warning detection
-            ↓
-    warning_events collection
-            ↓
-    Dashboard / future citizen-facing warning application
+```mermaid
+flowchart TD
+    S[Sensor simulator] --> R[Raw records]
+    S --> V[Validation]
+    V -->|Reject| F[Failed measurements]
+    V -->|Accept| B[Batch write]
+    B --> M[(Validated measurements)]
+    M --> W[Check thresholds]
+    W --> E[(Warning events)]
+    M --> P[Planner report]
+    E --> D[Dashboard]
+    M --> D
+```
 
-    Path B: Batch processing path
-            ↓
-    Batch grouping
-            ↓
-    Batch run tracking
-            ↓
-    validated_measurements collection
-            ↓
-    environmental_summaries collection
-            ↓
-    Planner report / dashboard / historical analysis
-
-The batch path remains the core implementation focus for Task 1.1. The warning path is included because the assignment scenario refers to a future application that should warn citizens when recommended values are exceeded.
+This prototype checks values after a batch is stored. A nightly import alone would delay warnings until that import. A future live feeder could submit smaller batches as readings arrive. The demonstration thresholds are illustrative.
 
 ## 3. Technologies
 
@@ -73,7 +60,6 @@ The batch path remains the core implementation focus for Task 1.1. The warning p
     │   └── failed/
     ├── docs/
     │   ├── evidence/
-    │   ├── concept_1_1_1.md
     │   ├── operational_runbook.md
     │   └── ...
     ├── src/
@@ -85,15 +71,20 @@ The batch path remains the core implementation focus for Task 1.1. The warning p
     │   ├── dashboard.py
     │   ├── data_validator.py
     │   ├── generate_planner_report.py
+    │   ├── measurement_window.py
+    │   ├── metric_rules.py
     │   ├── mongodb_client.py
     │   ├── query_environmental_data.py
     │   ├── sensor_simulator.py
     │   ├── simulate_failure_scenarios.py
     │   ├── stream_warning_processor.py
-    │   └── verify_mongodb_data.py
+    │   ├── verify_mongodb_data.py
+    │   └── verify_warning_consistency.py
     ├── tests/
     │   ├── test_batch_processor.py
     │   ├── test_data_validator.py
+    │   ├── test_mongodb_source.py
+    │   ├── test_shared_source.py
     │   ├── test_sensor_simulator.py
     │   └── test_warning_processor.py
     ├── docker-compose.yml
@@ -118,6 +109,10 @@ The prototype uses several MongoDB collections to separate responsibilities.
 
 ## 6. Environment Setup
 
+Use Python 3.11 or newer. Keep your existing local `.env` when applying the update.
+
+**First use after the September prototype.** Use a separate database in your terminal, for example `export MONGODB_DATABASE=municipal_sensor_phase2`. This overrides the local file for the current shell. Use the same setting when launching the dashboard. Earlier runs may contain duplicate raw rows, stale warnings and reused IDs. The update does not delete or migrate them.
+
 ### 6.1 Clone or open the repository
 
     cd ~/Documents/data-engineering-ii-municipal-sensor-platform
@@ -138,7 +133,7 @@ After activation, the terminal should show:
 
 ### 6.4 Create local environment file
 
-    cp .env.example .env
+    cp -n .env.example .env
 
 The .env file contains the local MongoDB connection and collection names.
 
@@ -174,49 +169,31 @@ Expected result: the MongoDB container should be running.
 
 The following commands assume that the virtual environment is active and MongoDB is running.
 
-### 8.1 Generate sensor data
+### 8.1 Choose a UTC day
 
-Fixed deterministic dataset:
+The simulator command is an optional CSV preview. It overwrites the local preview file. The database loader does not read that file.
 
     python -m src.sensor_simulator --mode fixed
 
-New timestamp batch:
+Fixed mode represents 23 August 2026. New-batch mode defaults to yesterday in UTC. The simulator uses a repeatable seed per date. A retry of the same day reuses the same 1,152 measurement IDs and values. Use an explicit completed date for additional days or retries across midnight.
 
-    python -m src.sensor_simulator --mode new-batch
-
-The fixed mode creates reproducible test and demo data. The new-batch mode creates a new timestamp window and therefore new measurement IDs.
-
-### 8.2 Run the batch pipeline
-
-Fixed mode:
+### 8.2 Load and verify
 
     python -m src.batch_pipeline --mode fixed
+    python -m src.verify_warning_consistency --mode fixed
 
-New-batch mode:
+Expect 1,152 validated readings and 389 warnings on the fixed day. Each run has its own log entry. The raw simulator records use the measurement ID as the MongoDB document ID. A conflicting value or unit for an existing validated ID causes a write error. Investigate the source before retrying.
 
-    python -m src.batch_pipeline --mode new-batch
+    python -m src.batch_pipeline --mode new-batch --date 2026-08-24
+    python -m src.verify_warning_consistency --mode new-batch --date 2026-08-24
 
-The batch pipeline:
+The read-only check compares stored warnings with validated measurements, including station, value, unit, time and level. It exits unsuccessfully for missing inputs or inconsistencies. Check the reading count separately for completeness.
 
-1. generates sensor readings
-2. validates records
-3. separates failed records
-4. creates batches
-5. stores validated records in MongoDB
-6. stores batch run metadata
-7. tracks processed and failed records
+### 8.3 Replay warnings if necessary
 
-### 8.3 Run the warning processor
+    python -m src.stream_warning_processor --mode new-batch --date 2026-08-24
 
-Fixed mode:
-
-    python -m src.stream_warning_processor --mode fixed
-
-New-batch mode:
-
-    python -m src.stream_warning_processor --mode new-batch
-
-The warning processor identifies warning-relevant records and stores them in the warning_events collection.
+Replay reads the selected day from MongoDB. It creates missing events and corrects changed event fields, preserving the original creation time. A clean replay writes zero changes. Unexpected old alerts are reported by the verification command and require investigation. Replay never deletes them.
 
 ### 8.4 Query environmental data
 
@@ -250,7 +227,7 @@ This script prints document counts and example documents from the main MongoDB c
 
 The project includes a controlled failure scenario:
 
-    python -m src.simulate_failure_scenarios
+    MONGODB_DATABASE=municipal_failure_demo python -m src.simulate_failure_scenarios
 
 This script creates six records:
 
@@ -315,10 +292,12 @@ Current test coverage includes:
 | `test_data_validator.py`    | valid records, missing fields, invalid numeric values, unknown metrics, out-of-range values, failed-record separation |
 | `test_batch_processor.py`   | batch splitting, empty input, invalid batch size                                                                      |
 | `test_warning_processor.py` | warning levels, critical levels, unknown metrics, warning event creation and filtering                                |
+| `test_shared_source.py` | date selection, consistency checks and rejected values |
+| `test_mongodb_source.py` | opt-in integration checks for persistence, replay and conflicting IDs |
 
-Expected result:
+The default run skips five MongoDB integration tests. To include them, set `TEST_MONGODB_URI` to a local test server with permission to create and drop temporary databases. Each test uses a new UUID-based database and drops only that test database during cleanup. With a local test instance configured in `.env`, run
 
-    24 passed
+    TEST_MONGODB_URI="$(python -c 'from src.config import MONGODB_URI; print(MONGODB_URI or "")')" python -m pytest -q
 
 ## 12. Reliability and Recovery Aspects
 
@@ -371,10 +350,9 @@ A typical full demonstration run is:
     docker compose up -d
 
     python -m src.batch_pipeline --mode fixed
-    python -m src.stream_warning_processor --mode fixed
-    python -m src.simulate_failure_scenarios
-    python -m src.batch_pipeline --mode new-batch
-    python -m src.stream_warning_processor --mode new-batch
+    python -m src.verify_warning_consistency --mode fixed
+    python -m src.batch_pipeline --mode new-batch --date 2026-08-24
+    python -m src.verify_warning_consistency --mode new-batch --date 2026-08-24
 
     python -m src.verify_mongodb_data
     python -m src.query_environmental_data
@@ -404,7 +382,9 @@ The prototype has some deliberate limitations:
  - It runs locally and is not deployed to a cloud environment.
  - It uses a local MongoDB container rather than a distributed MongoDB cluster.
  - The dashboard is a prototype, not a production front-end.
- - The warning path simulates near-real-time processing but does not use Kafka or Spark Streaming.
+ - Warning detection runs after each stored batch. It is not a continuous stream.
+ - The loader holds a day in memory. Restart still replays the day. There is no automatic checkpoint resume.
+ - Rejected rows are logged per attempt. Only valid, identified simulator inputs have replay guarantees.
  - The sensor data is synthetic.
  - The prototype does not implement a full multi-document transaction across all collections.
  - CAP trade-offs are discussed conceptually but not demonstrated with a distributed cluster.
@@ -428,4 +408,4 @@ Implemented:
  - Streamlit dashboard
  - automated tests
 
-This provides a complete local prototype for the revised Task 1.1.1 concept.
+The Dockerfile for automatic ingestion, checkpoint recovery and the paired afternoon report remain separate development tasks.

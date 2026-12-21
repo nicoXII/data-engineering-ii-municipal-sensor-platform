@@ -1,39 +1,24 @@
-import argparse
-from datetime import UTC, datetime
+"""Derive warning events exclusively from persisted, validated readings."""
+from datetime import UTC, date, datetime, timedelta
+from itertools import islice
 from typing import Any
 
+from src import config
+from src.data_validator import validate_record
+from src.measurement_window import parse_day
 from src.mongodb_client import MongoDBClient
-from src.sensor_simulator import WARNING_THRESHOLDS, generate_sensor_readings
+from src.metric_rules import WARNING_THRESHOLDS, calculate_status
 
-def get_generation_parameters(mode: str) -> dict:
-    if mode == "fixed":
-        return {
-            "start_time": datetime(2026, 8, 23, 0, 0, 0),
-            "fixed_seed": True,
-        }
-
-    return {
-        "start_time": datetime.now(UTC).replace(minute=0, second=0, microsecond=0),
-        "fixed_seed": False,
-    }
 
 def create_warning_id(measurement_id: str) -> str:
     return f"W-{measurement_id}"
 
 
 def determine_warning_level(metric_type: str, value: float) -> str | None:
-    thresholds = WARNING_THRESHOLDS.get(metric_type)
-
-    if thresholds is None:
+    if metric_type not in WARNING_THRESHOLDS:
         return None
-
-    if value >= thresholds["critical"]:
-        return "CRITICAL"
-
-    if value >= thresholds["warning"]:
-        return "WARNING"
-
-    return None
+    status = calculate_status(metric_type, value)
+    return None if status == "OK" else status
 
 
 def create_warning_event(record: dict[str, Any]) -> dict[str, Any] | None:
@@ -75,49 +60,46 @@ def detect_warning_events(records: list[dict[str, Any]]) -> list[dict[str, Any]]
     return warning_events
 
 
+def day_filter(day: date) -> dict:
+    # Simulator timestamps are UTC ISO strings. The end boundary is exclusive.
+    return {
+        "source": "sensor_simulator",
+        "timestamp": {"$gte": day.isoformat(), "$lt": (day + timedelta(days=1)).isoformat()},
+    }
+
+
+def process_stored_readings(client: MongoDBClient, query: dict) -> tuple[int, int, int]:
+    """Return records checked, events detected and events inserted or changed."""
+    checked = detected = written = 0
+    with client.validated_measurements.find(query, {"_id": 0}) as cursor:
+        while rows := list(islice(cursor, config.BATCH_SIZE)):
+            for row in rows:
+                valid, errors = validate_record(row)
+                if not valid:
+                    raise ValueError(f"Invalid record in validated_measurements: {errors}")
+            events = detect_warning_events(rows)
+            written += client.insert_warning_events(events)
+            detected += len(events)
+            checked += len(rows)
+    return checked, detected, written
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Run the lightweight near-real-time warning processor."
-    )
-    parser.add_argument(
-        "--mode",
-        choices=["fixed", "new-batch"],
-        default="fixed",
-        help="Data generation mode.",
-    )
-    args = parser.parse_args()
-
-    print("Starting lightweight near-real-time warning processor.")
-    print(f"Mode: {args.mode}")
-
-    generation_parameters = get_generation_parameters(args.mode)
-    records = generate_sensor_readings(**generation_parameters)
-
-    print(f"Generated recent sensor records: {len(records)}")
-
-    warning_events = detect_warning_events(records)
-    print(f"Detected warning events: {len(warning_events)}")
-
+    day = parse_day("Replay warnings for a UTC day already loaded into MongoDB.")
     client = MongoDBClient()
-
     try:
         client.ping()
         client.create_indexes()
-
-        inserted_warning_events = client.insert_warning_events(warning_events)
-
-        print(f"Warning events written to MongoDB: {inserted_warning_events}")
-        print(
-            "Warning event documents in MongoDB: "
-            f"{client.count_documents('warning_events')}"
-        )
-
-        if warning_events:
-            print("Example warning event:")
-            print(warning_events[0])
-
+        checked, detected, written = process_stored_readings(client, day_filter(day))
+        if not checked:
+            raise SystemExit(
+                f"No validated simulator readings for {day}. Run src.batch_pipeline first."
+            )
+        print(f"UTC day: {day}")
+        print(f"Validated readings checked: {checked}")
+        print(f"Detected warning events: {detected}")
+        print(f"Warning events inserted or changed: {written}")
         print("Warning processor completed successfully.")
-
     finally:
         client.close()
 

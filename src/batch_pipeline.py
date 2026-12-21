@@ -1,4 +1,3 @@
-import argparse
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -7,7 +6,9 @@ from src.batch_processor import create_batches, count_batches
 from src.batch_run_tracker import BatchRunTracker
 from src.data_validator import split_valid_and_failed_records
 from src.mongodb_client import MongoDBClient
-from src.sensor_simulator import generate_sensor_readings
+from src.measurement_window import parse_day
+from src.sensor_simulator import readings_for_day
+from src.stream_warning_processor import process_stored_readings
 
 
 def create_batch_run_id() -> str:
@@ -15,41 +16,18 @@ def create_batch_run_id() -> str:
     unique_suffix = uuid4().hex[:8]
     return f"BR-{timestamp}-{unique_suffix}"
 
-def get_generation_parameters(mode: str) -> dict:
-    if mode == "fixed":
-        return {
-            "start_time": datetime(2026, 8, 23, 0, 0, 0),
-            "fixed_seed": True,
-        }
-
-    return {
-        "start_time": datetime.now(UTC).replace(minute=0, second=0, microsecond=0),
-        "fixed_seed": False,
-    }
 
 def main() -> None:
-
-    parser = argparse.ArgumentParser(
-        description="Run the municipal sensor batch pipeline."
-    )
-    parser.add_argument(
-        "--mode",
-        choices=["fixed", "new-batch"],
-        default="fixed",
-        help="Data generation mode.",
-    )
-    args = parser.parse_args()
-
+    day = parse_day("Load one simulated UTC day and derive warnings after each batch.")
     config.validate_config()
 
     batch_run_id = create_batch_run_id()
 
     print("Starting municipal sensor batch pipeline.")
-    print(f"Mode: {args.mode}")
+    print(f"UTC day: {day}")
     print(f"Batch run ID: {batch_run_id}")
 
-    generation_parameters = get_generation_parameters(args.mode)
-    records = generate_sensor_readings(**generation_parameters)
+    records = readings_for_day(day)
     print(f"Generated records: {len(records)}")
 
     valid_records, failed_records = split_valid_and_failed_records(records)
@@ -66,6 +44,7 @@ def main() -> None:
     tracker = BatchRunTracker(client.batch_runs)
 
     records_processed = 0
+    warning_count = 0
     records_failed = len(failed_records)
     last_processed_measurement_id = None
 
@@ -75,7 +54,7 @@ def main() -> None:
 
         tracker.start_batch_run(
             batch_run_id=batch_run_id,
-            source="sensor_simulator",
+            source=f"sensor_simulator:{day}",
             records_expected=len(records),
             batch_size=config.BATCH_SIZE,
             batch_count=batch_count,
@@ -89,6 +68,13 @@ def main() -> None:
 
         for batch_number, batch in enumerate(batches, start=1):
             inserted_count = client.upsert_validated_batch(batch)
+            ids = [row["measurement_id"] for row in batch]
+            checked, detected, _ = process_stored_readings(
+                client, {"measurement_id": {"$in": ids}}
+            )
+            if checked != len(ids):
+                raise RuntimeError("Stored readings do not match the batch size.")
+            warning_count += detected
             records_processed += len(batch)
 
             if batch:
@@ -113,6 +99,7 @@ def main() -> None:
             last_processed_measurement_id=last_processed_measurement_id,
         )
 
+        print(f"Detected warning events: {warning_count}")
         print("Batch pipeline completed successfully.")
         print(
             "Validated documents in MongoDB: "

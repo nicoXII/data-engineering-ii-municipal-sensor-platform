@@ -1,5 +1,8 @@
+import math
 from datetime import datetime
 from typing import Any
+
+from src.metric_rules import EXPECTED_UNITS, calculate_status
 
 
 REQUIRED_FIELDS = [
@@ -17,8 +20,8 @@ REQUIRED_FIELDS = [
 ]
 
 
-ALLOWED_STATUS_VALUES = {"OK", "WARNING", "CRITICAL", "INVALID"}
-ALLOWED_QUALITY_FLAGS = {"VALID", "SUSPECT", "FAILED"}
+ALLOWED_STATUS_VALUES = {"OK", "WARNING", "CRITICAL"}
+ALLOWED_QUALITY_FLAGS = {"VALID"}
 
 
 # Prototype plausibility ranges.
@@ -64,8 +67,9 @@ def validate_numeric_value(record: dict[str, Any]) -> list[str]:
     value = record.get("value")
 
     try:
-        float(value)
-    except (TypeError, ValueError):
+        if isinstance(value, bool) or not math.isfinite(float(value)):
+            return ["invalid_numeric_value:value"]
+    except (TypeError, ValueError, OverflowError):
         return ["invalid_numeric_value:value"]
 
     return []
@@ -94,6 +98,8 @@ def validate_metric_type(record: dict[str, Any]) -> list[str]:
 
     if metric_type not in PLAUSIBILITY_RANGES:
         return [f"unknown_metric_type:{metric_type}"]
+    if record.get("unit") != EXPECTED_UNITS[metric_type]:
+        return [f"invalid_unit:{metric_type}:{record.get('unit')}"]
 
     return []
 
@@ -107,7 +113,7 @@ def validate_plausibility(record: dict[str, Any]) -> list[str]:
 
     try:
         numeric_value = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return []
 
     lower_limit, upper_limit = PLAUSIBILITY_RANGES[metric_type]
@@ -136,6 +142,10 @@ def validate_record(record: dict[str, Any]) -> tuple[bool, list[str]]:
     errors.extend(validate_metric_type(record))
     errors.extend(validate_plausibility(record))
 
+    if not errors and record["source"] == "sensor_simulator":
+        if record["status"] != calculate_status(record["metric_type"], float(record["value"])):
+            errors.append("status_does_not_match_value")
+
     return len(errors) == 0, errors
 
 
@@ -149,8 +159,7 @@ def split_valid_and_failed_records(
         is_valid, errors = validate_record(record)
 
         if is_valid:
-            record["value"] = float(record["value"])
-            valid_records.append(record)
+            valid_records.append({**record, "value": float(record["value"])})
         else:
             failed_record = record.copy()
             failed_record["quality_flag"] = "FAILED"

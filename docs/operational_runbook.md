@@ -91,59 +91,26 @@ Expected result:
 
 ## 5. Standard Batch Routine
 
-The batch pipeline is the core process for Task 1.1. It generates sensor data, validates records, separates failed records, creates batches, stores validated records in MongoDB and tracks batch run metadata.
-
-### 5.1 Run fixed demo batch
-
-Use this for reproducible demonstrations and tests:
+Keep earlier prototype data separate. For a first trial, use `export MONGODB_DATABASE=municipal_sensor_phase2` in the same terminal for every command below. Use a fresh name if that database already exists. This leaves your normal `.env` unchanged.
 
     python -m src.batch_pipeline --mode fixed
+    python -m src.verify_warning_consistency --mode fixed
 
-### 5.2 Run new incoming batch
-
-Use this to simulate a new operational timestamp window:
+The 23 August 2026 sample has 1,152 readings and 389 warning events. Check for zero missing, unexpected, mismatched, duplicate and invalid entries. A successful consistency check alone cannot establish that every time slot arrived.
 
     python -m src.batch_pipeline --mode new-batch
+    python -m src.verify_warning_consistency --mode new-batch
 
-### 5.3 Expected successful output
+The default day is yesterday in UTC. Record the printed UTC day. To retry later, append `--date YYYY-MM-DD` to both new-batch commands using that date. A second run on the same UTC day is a replay.
 
-A successful batch run should show:
+## 6. Warning recovery
 
-    Starting municipal sensor batch pipeline.
-    Generated records: 1152
-    Valid records: 1152
-    Failed records: 0
-    Batch size: 1000
-    Batch count: 2
-    Processed batch 1/2
-    Processed batch 2/2
-    Batch pipeline completed successfully.
+The pipeline derives warnings from MongoDB after each validated batch. If a write to the warning collection fails, inspect the run log. For a completed input day, replay and verify it, for example
 
-The README describes both fixed and new-batch modes. Fixed mode creates reproducible data, while new-batch mode creates a new timestamp window and new measurement IDs.
+    python -m src.stream_warning_processor --mode new-batch --date 2026-08-24
+    python -m src.verify_warning_consistency --mode new-batch --date 2026-08-24
 
----
-
-## 6. Warning Processor Routine
-
-The warning processor identifies warning-relevant records and writes them to the warning_events collection.
-
-### 6.1 Run fixed warning processor
-
-    python -m src.stream_warning_processor --mode fixed
-
-### 6.2 Run new-batch warning processor
-
-    python -m src.stream_warning_processor --mode new-batch
-
-### 6.3 Expected successful output
-
-    Starting lightweight near-real-time warning processor.
-    Generated recent sensor records: 1152
-    Detected warning events: ...
-    Warning events written to MongoDB: ...
-    Warning processor completed successfully.
-
-This process supports the lightweight warning path described in the README. The warning path is included because the assignment scenario refers to a future application that should warn citizens when values exceed recommended limits.
+A clean replay should report zero changes. The replay command cannot restore missing measurements. If ingestion failed, resolve the fault and repeat the original batch command for the same date. A duplicate-key error on a conflicting value requires investigation before retry. Never clear a database to fix a discrepancy. Keep old data isolated. Report unresolved warnings to the data operations engineer.
 
 ---
 
@@ -334,7 +301,7 @@ or check dashboard section:
 2. Check whether MongoDB is running.
 3. Check whether environment variables are correct.
 4. Restart MongoDB if needed.
-5. Re-run the failed pipeline command.
+5. Re-run the failed pipeline command for the same UTC day.
 
 #### Escalation
 
@@ -370,7 +337,7 @@ Use the dashboard filters:
 
 Run:
 
-    python -m src.simulate_failure_scenarios
+    MONGODB_DATABASE=municipal_failure_demo python -m src.simulate_failure_scenarios
 
 Expected result:
 
@@ -404,7 +371,9 @@ Run:
 
 Expected result:
 
-    24 passed
+    34 passed, 5 skipped
+
+See README section 11 to include the five optional database tests.
 
 The test suite covers:
 
@@ -425,10 +394,9 @@ Use this sequence for a complete local demonstration:
     docker compose up -d
 
     python -m src.batch_pipeline --mode fixed
-    python -m src.stream_warning_processor --mode fixed
-    python -m src.simulate_failure_scenarios
-    python -m src.batch_pipeline --mode new-batch
-    python -m src.stream_warning_processor --mode new-batch
+    python -m src.verify_warning_consistency --mode fixed
+    python -m src.batch_pipeline --mode new-batch --date 2026-08-24
+    python -m src.verify_warning_consistency --mode new-batch --date 2026-08-24
 
     python -m src.verify_mongodb_data
     python -m src.query_environmental_data
@@ -494,6 +462,7 @@ The runbook applies to the local prototype only.
 
 Known limitations:
 
+ - warnings after batch writes, no continuous stream
  - no production scheduler
  - no cloud deployment
  - no distributed MongoDB cluster
