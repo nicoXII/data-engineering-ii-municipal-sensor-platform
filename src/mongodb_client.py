@@ -109,28 +109,36 @@ class MongoDBClient:
 
         return result.upserted_count + result.modified_count
 
-    def insert_failed_records(self, failed_records: list[dict[str, Any]]) -> int:
+    def insert_failed_records(self, failed_records: list[dict[str, Any]], *, run_id=None) -> int:
         if not failed_records:
             return 0
 
         cleaned_failed_records = [remove_mongodb_id(record) for record in failed_records]
 
+        if run_id is not None:
+            # One quarantine entry per input position within a logical run.
+            operations = [
+                UpdateOne({"_id": f"reject:{run_id}:{row['source_row_number']}"},
+                          {"$setOnInsert": row}, upsert=True)
+                for row in cleaned_failed_records
+            ]
+            return self.failed_measurements.bulk_write(operations, ordered=False).upserted_count
         result = self.failed_measurements.insert_many(cleaned_failed_records)
         return len(result.inserted_ids)
 
-    def insert_raw_records(self, records: list[dict[str, Any]]) -> int:
+    def insert_raw_records(self, records: list[dict[str, Any]], *, run_id=None) -> int:
         if not records:
             return 0
 
         operations = [
             UpdateOne(
-                {"_id": record["measurement_id"]},
+                {"_id": record.get("measurement_id") or f"invalid:{run_id}:{position}"},
                 {"$setOnInsert": remove_mongodb_id(record)},
                 upsert=True,
             )
-            if record.get("measurement_id")
+            if record.get("measurement_id") or run_id
             else InsertOne(remove_mongodb_id(record))
-            for record in records
+            for position, record in enumerate(records)
         ]
         result = self.raw_measurements.bulk_write(operations, ordered=False)
         return result.upserted_count + result.inserted_count
