@@ -119,6 +119,31 @@ The prototype uses several MongoDB collections to separate responsibilities.
 | `batch_runs`              | Stores batch execution and recovery metadata            |
 | `environmental_summaries` | Stores generated summary documents for planning reports |
 
+## Run the automatic sample import from a fresh clone
+
+Start Docker Desktop or Docker Engine with Compose v2. From the repository root run
+
+    docker compose -p iu-p2-demo -f compose.demo.yaml up --build --exit-code-from loader
+
+Compose starts a separate MongoDB 7 service. After its health check passes,
+the Dockerfile's Python entry point creates the indexes, imports 23 August 2026
+UTC for 28 stations and verifies the stored readings and warning events.
+Allow at least 2 GiB free on the MongoDB filesystem. A first build needs
+access to pull images and packages. No local Python, .env file or CSV is needed.
+
+Expect 8,064 validated readings, 691 warnings, zero rejects and
+`Automatic sample import and warning verification: PASS`. Check for exit code 0.
+The command stops the demo services when the loader exits. The separate named
+volume persists. Running the command again keeps the same readings and warnings
+and adds a run log for a completed replay. An interrupted run resumes from the
+last checkpoint after the worker lease expires. Inspect previous output with
+
+    docker compose -p iu-p2-demo -f compose.demo.yaml logs loader
+
+This isolated demo has no published ports and no database authentication.
+Use it only on a trusted local machine for synthetic data. The development
+setup below runs separately and includes the dashboard and test tools.
+
 ## 6. Environment Setup
 
 Use Python 3.11 or newer. Keep your existing local `.env` when applying the update.

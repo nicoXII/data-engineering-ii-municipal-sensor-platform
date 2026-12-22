@@ -1,0 +1,32 @@
+# Isolated classroom demonstration. No host ports, secrets or host mounts.
+services:
+  demo-db:
+    image: mongo:7
+    networks: [demo]
+    volumes:
+      - demo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "quit(db.adminCommand({ping: 1}).ok === 1 ? 0 : 1)"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+  loader:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    networks: [demo]
+    depends_on:
+      demo-db:
+        condition: service_healthy
+    environment:
+      MONGODB_URI: "mongodb://demo-db:27017/?directConnection=true&serverSelectionTimeoutMS=10000"
+      MONGODB_DATABASE: municipal_p2_demo
+      BATCH_SIZE: "1000"
+      MONGODB_MIN_FREE_MIB: "2048"
+    restart: "no"
+networks:
+  demo:
+    internal: true
+volumes:
+  demo_data:
