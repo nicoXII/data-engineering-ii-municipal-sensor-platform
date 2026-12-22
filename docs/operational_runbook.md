@@ -101,7 +101,7 @@ The 23 August 2026 sample has 1,152 readings and 389 warning events. Check for z
     python -m src.batch_pipeline --mode new-batch
     python -m src.verify_warning_consistency --mode new-batch
 
-The default day is yesterday in UTC. Record the printed UTC day. To retry later, append `--date YYYY-MM-DD` to both new-batch commands using that date. A second run on the same UTC day is a replay.
+The default day is yesterday in UTC. Record the printed UTC day. To retry later, append `--date YYYY-MM-DD` to both new-batch commands using that date. Retrying a completed day starts a replay. Retrying an unfinished day resumes its checkpoint.
 
 ### 5.1 City simulation
 
@@ -139,7 +139,7 @@ finally:
 PYTHON
 ```
 
-The importer stops on an error. Inspect the last printed UTC date and run ID. After resolving the cause, repeat the failed day and the remaining dates with the original station count. For example, if 30 August failed, use `python -m src.batch_pipeline --stations 28 --mode new-batch --date 2026-08-30 --days 2`. A retry adds run logs. Existing valid readings and warnings keep their IDs. There is no automatic checkpoint resume. Restore the original database setting after the experiment.
+The importer stops on an error. Inspect the last printed UTC date and run ID. After resolving the cause, repeat the failed day and the remaining dates with the original station count. For example, if 30 August failed, use `python -m src.batch_pipeline --stations 28 --mode new-batch --date 2026-08-30 --days 2`. The daily loader automatically resumes the interrupted run. It preserves the IDs of existing readings and warnings. Section 10.4 describes the restart conditions. Restore the original database setting after the experiment.
 
 ## 6. Warning recovery
 
@@ -396,37 +396,142 @@ Expected behavior:
 
  - validated_measurements remains stable
  - warning_events remains stable after repeated fixed warning processing
- - batch_runs increases because each execution is a separate operational run
+ - batch_runs increases when a completed day is replayed. A retry of an interrupted run increments its attempt counter instead.
 
 The README explicitly lists unique measurement IDs and upsert logic as reliability mechanisms.
 
 ### 10.4 Batch run failed
 
-#### Symptoms
+The municipal data engineer checks the printed UTC day, database, run ID and
+last confirmed batch. A caught error normally leaves status `failed`. A process
+crash or a failed error write can leave `running`. The loader persists the
+exception type. Consult the terminal log for details.
 
- - batch run status is failed
- - error message appears in batch_runs
- - pipeline output shows an exception
+#### Restart procedure
 
-#### Check
+1. Stop overlapping jobs. If storage is full, pause imports, check capacity on the
+   MongoDB volume and Docker host, then reclaim approved space or expand the
+   volume. Do not remove database files or clear collections. For a connection
+   failure, restore connectivity and check `docker compose ps`.
+2. Check the original database, collection names, UTC date, station count, batch
+   size and generator version. Use the original explicit date across midnight.
+3. Restart a failed run after correcting the cause. After a hard stop, wait for
+   the 60-second lease to expire. Confirm the old worker is no longer active.
+   The loader checks ownership and rejects a competing claim while the lease
+   is active. The attempt counter prevents an old worker from changing the
+   new owner's checkpoint. Run one loader per database at a time.
+4. For example, in the original 28-station database, run the following for an
+   interrupted day with the default batch size.
 
-    python -m src.query_environmental_data
+       BATCH_SIZE=1000 python -m src.batch_pipeline --stations 28 --mode new-batch --date 2026-08-23
+       python -m src.verify_warning_consistency --mode new-batch --date 2026-08-23
+       python -m src.hourly_temperature --stations 28 --mode new-batch --date 2026-08-23
 
-or check dashboard section:
+5. Verify the same run ID, the incremented attempt, the first unconfirmed batch,
+   the expected total of 8,064 valid readings for a clean day, the warning
+   consistency result and 672 complete temperature station-hours. Investigate
+   discrepancies before releasing reports. Check any quarantined records.
 
-    Batch Run Health
+Repeating the exact multi-day window resumes at its unfinished day if the
+checkpoint exists. Alternatively run the failed day through the last requested
+day. A failure before the first checkpoint was created requires a fresh start
+for that day. A completed day intentionally starts a new run on replay.
+Older logs without a recovery key remain history and are not resume points.
 
-#### Recovery
+#### Checkpoint semantics
 
-1. Review the error message in batch_runs.
-2. Check whether MongoDB is running.
-3. Check whether environment variables are correct.
-4. Restart MongoDB if needed.
-5. Re-run the failed pipeline command for the same UTC day.
+The importer regenerates the source day. It checks an ordered input fingerprint,
+the validation outcome, warning thresholds, destination collections and batch
+size. It checks previously confirmed measurements and warnings without rewriting
+them. Changed inputs, incompatible settings or inconsistent confirmed data stop
+the retry. Restore the original configuration and investigate the source before
+trying again. For a confirmed warning discrepancy, see section 6.
 
-#### Escalation
+The run stores the last confirmed batch number, last measurement ID and totals
+in one journalled document update. Raw and rejected rows are staged before
+processing batches. Their stable keys permit retries during staging. A batch
+may already have written some or all of its measurements before interruption.
+The loader retries it using upserts and recomputes the associated warnings.
+Zero newly written measurements can therefore be a successful retry.
 
-Escalate if repeated batch failures occur or if the same data quality error affects many records.
+This provides at-least-once batch execution with idempotent writes. No transaction
+covers all collections. The prototype assumes a stable source and one local worker.
+A process supervisor or operator must start the next process. An interrupted
+benchmark must use a fresh database suffix for a new performance measurement.
+
+#### Demonstration
+
+Run `python -m src.simulate_batch_recovery` on a local MongoDB server.
+The child uses a three-second lease only for the drill. It exits without cleanup
+after writing batch 4. The parent verifies 3,000 confirmed and 4,000 stored
+readings, waits for expiry and launches the normal loader. The script expects
+batches 4 through 9, one completed run, two attempts, 8,064 raw and validated
+readings each, 691 warnings and no rejections. It checks the warning content
+and reports success only after all checks pass.
+
+Each demonstration retains a new `municipal_recovery_*` database. Record the
+printed name. Archive the latest successful `data/processed/batch_recovery.txt`
+before a new demonstration. A failed attempt can leave an older report on disk.
+This exercise tests a loader process crash. It does not simulate physical disk
+exhaustion or a MongoDB server failure.
+
+#### Connection and storage drills
+
+The municipal data engineer runs these checks locally after changes to recovery
+logic or storage configuration. Use the existing standalone Compose service.
+
+    python -m src.storage_guard
+    python -m src.simulate_operational_failures
+
+The first command reads `fsTotalSize - fsUsedSize` (bytes) via `dbStats` on
+`local`. An empty target database can return zero for both fields. The check
+assumes a standalone instance with a single filesystem for the MongoDB data.
+It needs permission to run that command. If the statistics are unavailable,
+invalid or access is denied, stop and investigate before importing.
+
+The daily importer checks capacity before index creation, before staging the
+day and before each validated batch. The optional positive integer
+`MONGODB_MIN_FREE_MIB` defaults to 2,048 MiB. The benchmark always requires
+at least that amount at startup. This operating margin exceeds the measured
+137.81 MiB allocated to the 62-day sample. Review the margin when the load,
+indexes or retention policy change. It cannot reserve space for concurrent
+writers, journal growth or the entire import. Check the Docker host's own
+free space separately. Capacity can change between checks.
+
+On a low reading, pause imports. If the first check fails, the loader has made
+no changes to the target. During a run, the loader attempts to record the
+failure. Follow the restart procedure above and repeat the read-only storage
+check once capacity has been restored. Do not lower the limit to bypass a
+real capacity alarm.
+
+The second command creates separate `municipal_connection_*` and
+`municipal_storage_*` databases. They remain available for inspection.
+The test uses 28 stations on 23 August 2026 UTC, with 1,000 readings per batch.
+
+| Scenario | Last confirmed | Validated before restart | Run state | Reason |
+| --- | ---: | ---: | --- | --- |
+| Connection loss | 3 | 4,000 | running | The worker loses its link after writing warnings and cannot save checkpoint 4 or its failure status. |
+| Low space | 3 | 3,000 | failed | The temporary minimum exceeds the filesystem size. The guard blocks batch 4 before its first write. |
+
+During the connection drill, expect `Could not record failure` followed by a
+PyMongo connection error. The storage drill prints `MongoDB storage low`
+with a simulated minimum above total capacity. Both can print
+`Batch pipeline failed` on attempt 1. Treat these messages as expected only
+inside the corresponding drill and only if both final checks pass.
+
+The connection drill closes a temporary loopback relay used only by the
+loader. The control client stays connected. A three-second lease applies only
+to the interrupted test worker. The storage drill changes the threshold for
+one process and restores it before retry. Neither test stops the database or
+exhausts the disk. In ordinary operation the operator or scheduler initiates
+the restart after resolving the fault.
+
+For both runs verify attempt 2, automatic resume at batch 4, one completed
+run per database, 8,064 raw and validated readings each, zero rejected rows
+and 691 warnings checked against the readings. Expect `Connection recovery: PASS`
+and `Storage recovery: PASS`. Archive `data/processed/operational_failures.txt`
+after a successful run. Match the timestamp and database names to the terminal
+because a failed drill can leave a previous report in place.
 
 ### 10.5 High warning volume
 
@@ -492,9 +597,9 @@ Run:
 
 Expected result:
 
-    63 passed, 7 skipped
+    82 passed, 20 skipped
 
-See README section 11 to include the seven optional database tests. With these enabled, expect 70 passing tests.
+See README section 11 to include the 20 optional database tests. With these enabled, expect 102 passing tests.
 
 The test suite covers:
 

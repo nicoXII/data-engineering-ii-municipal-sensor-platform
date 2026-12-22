@@ -66,6 +66,7 @@ This prototype checks values after a batch is stored. A nightly import alone wou
     │   ├── __init__.py
     │   ├── batch_pipeline.py
     │   ├── batch_processor.py
+    │   ├── batch_recovery.py
     │   ├── batch_run_tracker.py
     │   ├── city_scenario.py
     │   ├── config.py
@@ -78,13 +79,17 @@ This prototype checks values after a batch is stored. A nightly import alone wou
     │   ├── mongodb_client.py
     │   ├── query_environmental_data.py
     │   ├── sensor_simulator.py
+    │   ├── simulate_batch_recovery.py
     │   ├── simulate_failure_scenarios.py
+    │   ├── simulate_operational_failures.py
     │   ├── simulate_sensor_outage.py
+    │   ├── storage_guard.py
     │   ├── stream_warning_processor.py
     │   ├── verify_mongodb_data.py
     │   └── verify_warning_consistency.py
     ├── tests/
     │   ├── test_batch_processor.py
+    │   ├── test_batch_recovery.py
     │   ├── test_city_scenario.py
     │   ├── test_data_validator.py
     │   ├── test_hourly_temperature.py
@@ -92,6 +97,7 @@ This prototype checks values after a batch is stored. A nightly import alone wou
     │   ├── test_sensor_outage.py
     │   ├── test_shared_source.py
     │   ├── test_sensor_simulator.py
+    │   ├── test_storage_guard.py
     │   └── test_warning_processor.py
     ├── docker-compose.yml
     ├── pytest.ini
@@ -156,6 +162,7 @@ Example:
     SUMMARY_COLLECTION=environmental_summaries
 
     BATCH_SIZE=1000
+    MONGODB_MIN_FREE_MIB=2048
 
 The .env file is ignored by Git.
 
@@ -188,7 +195,7 @@ The default demo has four stations and twelve sensors. Fixed mode represents 23 
     python -m src.batch_pipeline --mode fixed
     python -m src.verify_warning_consistency --mode fixed
 
-Expect 1,152 validated readings and 389 warnings on the fixed day. Each run has its own log entry. The raw simulator records use the measurement ID as the MongoDB document ID. A conflicting value or unit for an existing validated ID causes a write error. Investigate the source before retrying.
+Expect 1,152 validated readings and 389 warnings on the fixed day. An interrupted run keeps its ID across attempts. Repeating a completed day starts a new run. The raw simulator records use the measurement ID as the MongoDB document ID. A conflicting value or unit for an existing validated ID causes a write error. Investigate the source before retrying.
 
     python -m src.batch_pipeline --mode new-batch --date 2026-08-24
     python -m src.verify_warning_consistency --mode new-batch --date 2026-08-24
@@ -357,15 +364,54 @@ Current test coverage includes:
 | `test_city_scenario.py` | station coverage, quarter-hour slots, seasonal variation, reproducible CSV and date boundaries |
 | `test_hourly_temperature.py` | hourly means, missing and duplicate slots, quality checks, comparison rules and interrupted exports |
 | `test_sensor_outage.py` | sensor isolation, report replay and incomplete baseline handling |
-| `test_mongodb_source.py` | opt-in checks for persistence, replay, conflicting IDs, multi-day imports and hourly gap recovery |
+| `test_batch_recovery.py` | input identity and checkpoint boundaries |
+| `test_storage_guard.py` | capacity boundaries, invalid readings, missing permissions and local drill restrictions |
+| `test_mongodb_source.py` | connection and capacity recovery, persistence, replay, conflicting IDs, interrupted daily and multi-day imports, worker ownership and hourly gap recovery |
 
-The default run skips seven MongoDB integration tests. To include them, set `TEST_MONGODB_URI` to a local test server with permission to create and drop temporary databases. Each test uses a new UUID-based database and drops only that test database during cleanup. With a local test instance configured in `.env`, run
+The default run passes 82 tests and skips 20 MongoDB integration tests. The full suite contains 102 tests. To include them, set `TEST_MONGODB_URI` to a local standalone server with permission to read `dbStats` on `local` and to create and drop temporary databases. Each test uses a new UUID-based database and drops only that test database during cleanup. With a local test instance configured in `.env`, run
 
     TEST_MONGODB_URI="$(python -c 'from src.config import MONGODB_URI; print(MONGODB_URI or "")')" python -m pytest -q
 
 ## 12. Reliability and Recovery Aspects
 
-The prototype includes several reliability mechanisms.
+The daily loader stores a checkpoint in `batch_runs` after the validated batch
+and its warning writes have succeeded. On restart it checks the input and
+confirmed records, then resumes at the first unconfirmed batch. If a day
+already completed, a new run replays the day using stable measurement IDs.
+
+### 12.1 Run the recovery demonstration
+
+    python -m src.simulate_batch_recovery
+
+The demonstration uses a new local database with a random name. It simulates
+a process crash after the fourth validated write and before warning processing.
+The parent starts a fresh Python process without telling it the batch number.
+Expect a restart at batch 4, a total of 8,064 validated readings and 691 warnings.
+The script saves `data/processed/batch_recovery.txt` and prints the database
+name for inspection. Keep this database separate from the benchmark.
+See [the recovery procedure](docs/operational_runbook.md#104-batch-run-failed)
+for ordinary restarts, storage failures and limits.
+
+### 12.2 Connection loss and storage checks
+
+    python -m src.storage_guard
+    python -m src.simulate_operational_failures
+
+The first command checks the MongoDB filesystem. The loader repeats the check
+before creating indexes, staging input and processing each batch. The default
+minimum is 2 GiB. See [the operating procedure](docs/operational_runbook.md#connection-and-storage-drills)
+for permissions, thresholds and recovery steps.
+
+The second command uses two new local databases. It disconnects one worker
+before confirmation of batch 4, then tests a separate import with an artificially
+raised storage limit. Both runs must resume at batch 4 and finish with 8,064
+validated readings and 691 consistent warnings. The drill writes
+`data/processed/operational_failures.txt` after both scenarios pass.
+The MongoDB service stays online. No disk is filled. During the drill,
+`Could not record failure` and `MongoDB storage low` are intentional on
+the first attempts. Confirm both final PASS messages.
+
+### 12.3 Reliability mechanisms
 
 | Mechanism                 | Purpose                                                      |
 | ------------------------- | ------------------------------------------------------------ |
@@ -447,8 +493,8 @@ The prototype has some deliberate limitations:
  - It uses a local MongoDB container rather than a distributed MongoDB cluster.
  - The dashboard is a prototype, not a production front-end.
  - Warning detection runs after each stored batch. It is not a continuous stream.
- - The loader holds a day in memory. Restart still replays the day. There is no automatic checkpoint resume.
- - Rejected rows are logged per attempt. Only valid, identified simulator inputs have replay guarantees.
+ - The loader regenerates one UTC day in memory and checks the confirmed prefix on restart. A scheduler or operator must restart a terminated process.
+ - The checkpoint covers one deterministic source day. A fresh replay of a completed day can create new rejection logs.
  - The sensor data is synthetic.
  - The prototype does not implement a full multi-document transaction across all collections.
  - CAP trade-offs are discussed conceptually but not demonstrated with a distributed cluster.
@@ -462,7 +508,7 @@ Implemented:
  - data validation
  - failed-record handling
  - batch processing
- - batch run tracking
+ - automatic checkpoint selection on restart
  - MongoDB storage with indexes
  - warning event processor
  - query scripts
@@ -472,4 +518,4 @@ Implemented:
  - Streamlit dashboard
  - automated tests
 
-The Dockerfile for automatic ingestion, checkpoint recovery and the paired afternoon report remain separate development tasks.
+Automatic process scheduling and deployment remain separate development tasks.

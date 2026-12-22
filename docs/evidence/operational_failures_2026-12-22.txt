@@ -1,0 +1,15 @@
+Operational drills | 2026-12-22T15:18:40.974494+00:00 | Source: 2026-08-23 UTC
+Scenario: connection | Database: municipal_connection_dc333a814338
+Actual free space before test: 212364 MiB
+Connection interrupted before checkpoint 4: ServerSelectionTimeoutError
+Run ID: BR-20261222T151841187729Z-a6630044 | Status: running
+Confirmed: 3000 | Stored: 4000 | Last checkpoint: 3
+Resume: batch 4/9 | Attempts: 2 | Validated: 8064 | Warnings: 691 | Rejected: 0
+Connection recovery: PASS
+Scenario: storage | Database: municipal_storage_9b11776cf9ed
+Actual free space before test: 212364 MiB
+Simulated storage threshold after checkpoint 3: MongoDB storage low: 212364 MiB free, 228997 MiB required. Pause imports, restore capacity and retry the same UTC day.
+Run ID: BR-20261222T151846834625Z-89639751 | Status: failed
+Confirmed: 3000 | Stored: 3000 | Last checkpoint: 3
+Resume: batch 4/9 | Attempts: 2 | Validated: 8064 | Warnings: 691 | Rejected: 0
+Storage recovery: PASS

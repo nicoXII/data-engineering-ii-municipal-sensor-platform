@@ -21,6 +21,7 @@ from src import config
 from src.batch_pipeline import load_day
 from src.measurement_window import FIXED_DAY, Simulation
 from src.mongodb_client import MongoDBClient
+from src.storage_guard import check_storage
 from src.verify_warning_consistency import verify_day
 
 # Test the small network, the larger network and two summer months independently.
@@ -43,11 +44,8 @@ def preflight(client, database):
     require(client.database.name == database, "Unexpected database selection.")
     require(not client.database.list_collection_names(),
             f"{database} already contains collections. No import. Use a fresh --suffix.")
-    stats = client.database.command("dbStats", scale=1)
-    if stats.get("fsTotalSize"):
-        free = stats["fsTotalSize"] - stats["fsUsedSize"]
-        print(f"Free space on MongoDB filesystem: {free / 2**30:.2f} GiB", flush=True)
-        require(free >= 2 * 2**30, "Below the benchmark's 2 GiB free-space buffer.")
+    free = check_storage(client, minimum_mib=2048)
+    print(f"Free space on MongoDB filesystem: {free / 2**30:.2f} GiB", flush=True)
 
 
 def import_days(plan):
