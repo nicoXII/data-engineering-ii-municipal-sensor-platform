@@ -544,3 +544,20 @@ Implemented:
  - automated tests
 
 Automatic process scheduling and deployment remain separate development tasks.
+
+## 18. Technical Evidence
+
+The following screenshots document the implementation,
+reproducibility, performance and reliability of the municipal
+environmental sensor data platform.
+
+| Evidence | Description |
+|---|---|
+| [Fresh Clone Verification](docs/evidence/screenshots/01_fresh_clone_verification.png) | Automated sample data ingestion in an isolated Docker Compose environment. |
+| [Performance Benchmark](docs/evidence/screenshots/02_performance_benchmark.png) | Import of 499,968 sensor measurements, including throughput, query latency and storage consumption. |
+| [Hourly Aggregation](docs/evidence/screenshots/03_hourly_aggregation.png) | Hourly temperature aggregation and completeness verification across 28 stations. |
+| [Sensor Outage](docs/evidence/screenshots/04_sensor_outage.png) | Detection of missing measurements and their impact on historical comparisons. |
+| [Batch Recovery](docs/evidence/screenshots/05_batch_recovery.png) | Checkpoint-based recovery following a controlled process interruption. |
+| [Operational Failures](docs/evidence/screenshots/06_operational_failures.png) | Recovery following a connection interruption and a simulated storage capacity shortage. |
+| [Automated Tests](docs/evidence/screenshots/07_automated_tests.png) | Successful execution of 102 automated tests, including MongoDB integration tests. |
+| [Dashboard](docs/evidence/screenshots/08_dashboard.png) | Visualization of stored measurements, warning events and operational indicators. |
