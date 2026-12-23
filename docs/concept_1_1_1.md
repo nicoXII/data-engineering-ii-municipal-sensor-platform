@@ -12,9 +12,7 @@
 
 **Submitted by**  
 Nico Kloditz  
-Student ID: IU14091405  
 Degree Programme: Bachelor of Science in Business Informatics  
-E-Mail: nico.kloditz@iu-study.org  
 
 **Date:** 27.08.2026
 
